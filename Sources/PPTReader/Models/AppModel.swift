@@ -18,6 +18,9 @@ enum ReaderPhase {
 @MainActor
 @Observable
 final class AppModel {
+    /// 应用里唯一的一份，创建时登记。设置、统计窗口和几个浮动面板不在 SwiftUI 的环境里，从这里拿。
+    private(set) static var shared: AppModel?
+
     let settings = AppSettings()
     let library = CourseLibrary()
     let stats = StatsStore()
@@ -49,6 +52,7 @@ final class AppModel {
             return LectureController.Context(title: reader.title, coursePath: self.chat.course?.path,
                                              deckPath: reader.sourceURL.path, pages: reader.promptText?.pages ?? [])
         }
+        Self.shared = self
         if let folder = library.recentFolders.first {
             library.open(folder)
             if let last = UserDefaults.standard.string(forKey: Self.lastFileKey),
@@ -139,8 +143,7 @@ final class AppModel {
                 self.phase = .ready(reader)
                 self.refreshAnnotations()
                 // 课程说明按课程文件夹保存：属于打开过的课程文件夹时用它，否则用课件所在的文件夹
-                let roots = [self.library.rootURL].compactMap { $0 } + self.library.recentFolders
-                let course = DeckLocation(path: thread.sourcePath, roots: roots).course
+                let course = DeckLocation(path: thread.sourcePath, roots: self.library.courseRoots).course
                 self.chat.attach(reader: reader, thread: thread, course: course)
                 self.tracker.open(deck: thread.sourcePath, page: reader.currentPage)
                 reader.startTextExtraction()

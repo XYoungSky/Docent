@@ -13,6 +13,9 @@ final class CourseLibrary {
     private(set) var isScanning = false
     private(set) var recentFolders: [URL] = []
 
+    /// 打开过的课程文件夹（当前的排在最前），用来判断课件属于哪门课（`DeckLocation`）。
+    var courseRoots: [URL] { [rootURL].compactMap { $0 } + recentFolders }
+
     init() {
         recentFolders = (UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? [])
             .map { URL(fileURLWithPath: $0, isDirectory: true) }

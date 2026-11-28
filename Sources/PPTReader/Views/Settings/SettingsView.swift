@@ -4,13 +4,12 @@ import SwiftUI
 /// 设置窗口：自己管理 NSWindow，便于隐藏标题栏、统一外观。
 @MainActor
 enum SettingsWindow {
-    static var model: AppModel?
     private static var window: NSWindow?
 
     /// - Parameter section: 打开后切换到的分区；为空时停留在上次的分区。
     static func show(_ section: SettingsSection? = nil) {
         if let section { SettingsRouter.shared.section = section }
-        guard let model else { return }
+        guard let model = AppModel.shared else { return }
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsView()
                 .environment(model)

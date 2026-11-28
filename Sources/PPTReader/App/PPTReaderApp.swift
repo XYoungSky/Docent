@@ -8,7 +8,6 @@ struct PPTReaderApp: App {
     init() {
         let model = AppModel()
         _model = ViewState(initialValue: model)
-        SettingsWindow.model = model
     }
 
     var body: some Scene {
@@ -36,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 正在录音时先确认；停止会把当前分段写完、存好清单，再退出。
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let lectures = SettingsWindow.model?.lectures, lectures.isRecording else { return .terminateNow }
+        guard let lectures = AppModel.shared?.lectures, lectures.isRecording else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = tr("正在录音", "Recording in progress")
         alert.informativeText = tr("退出将停止录音，并保存已录制的内容。", "Quitting stops the recording and saves what has been recorded.")

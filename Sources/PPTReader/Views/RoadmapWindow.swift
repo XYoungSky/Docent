@@ -20,7 +20,7 @@ final class RoadmapWindow: NSObject {
     /// 每份课件最近的生成进度，换回来时接着显示。
     private var stages: [String: RoadmapBuilder.Stage] = [:]
 
-    private var model: AppModel? { SettingsWindow.model }
+    private var model: AppModel? { AppModel.shared }
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
