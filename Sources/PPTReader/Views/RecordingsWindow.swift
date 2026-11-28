@@ -306,7 +306,6 @@ final class RecordingsWindow: NSObject {
         case "editTags": if let id { editTags(id) }
         case "reveal": if let id { NSWorkspace.shared.activateFileViewerSelecting([store.folder(id)]) }
         case "exportAudio": if let id { exportAudio(id) }
-        case "exportText": if let id { exportTab(id, tab: "transcript") }
         case "exportTab": if let id { exportTab(id, tab: dict["tab"] as? String ?? "transcript") }
         case "delete": if let id { delete(id) }
         case "import": chooseImport()

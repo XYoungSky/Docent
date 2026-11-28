@@ -83,7 +83,6 @@ struct StatsSummary {
     private(set) var tasksPartial = false
 
     var interactions: Int { explains + questions }
-    var hasActivity: Bool { seconds > 0 || interactions > 0 || pagesViewed > 0 }
 
     /// 一天里读满一分钟或问过问题，就算学习过。
     static func isActive(_ day: StatsDay) -> Bool {

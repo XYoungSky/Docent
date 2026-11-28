@@ -327,7 +327,7 @@ final class ChatController {
         return index + 1
     }
 
-    /// 同一份课件的请求共用的缓存路由键（只发给 OpenAI）。
+    /// 同一份课件的请求共用的缓存路由键（只发给 OpenAI 和 OpenRouter，见 `OpenAIClient.makeBody`）。
     private var cacheKey: String? {
         thread.map { "pptreader-" + AppPaths.hash($0.sourcePath) }
     }
@@ -651,9 +651,7 @@ final class ChatController {
         [
             "title": reader?.title ?? "",
             "pageCount": reader?.pageCount ?? 0,
-            "currentPage": reader?.currentPage ?? 0,
             "hasDocument": reader != nil,
-            "hasKey": settings.hasAPIKey,
             "fontSize": settings.chatFontSize,
             "serif": settings.chatSerif,
             "lang": Localizer.shared.code,

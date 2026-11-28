@@ -409,6 +409,17 @@ enum OpenAIClient {
         return (lower.contains("api.kimi.com") || lower.contains("api.kimi.ai")) && lower.contains("/coding")
     }
 
+    /// Kimi 开放平台（按量计费，api.moonshot.cn / api.moonshot.ai）。只用于从地址推断模板。
+    static func isKimiPlatform(_ baseURL: String) -> Bool {
+        baseURL.lowercased().contains("moonshot")
+    }
+
+    /// OpenRouter 上的 Claude 模型：`anthropic/…`，或总是指向最新版的 `~anthropic/…`。
+    static func isAnthropicModel(_ model: String) -> Bool {
+        let name = model.lowercased()
+        return name.hasPrefix("anthropic/") || name.hasPrefix("~anthropic/")
+    }
+
     /// Kimi Code 会员的 Key 以 sk-kimi- 开头，只能配合 Kimi Code 地址使用。
     static func isKimiCodeKey(_ key: String) -> Bool {
         key.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("sk-kimi-")

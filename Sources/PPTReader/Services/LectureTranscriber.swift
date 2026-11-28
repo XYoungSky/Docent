@@ -216,7 +216,8 @@ final class TranscriptionQueue {
     /// 最近一次失败的原因（显示在录音窗口里）。失败的分段留着“没转写”，下次启动再试。
     private(set) var lastError: String?
 
-    var engine: TranscriptionEngine = .speech
+    /// 由 `LectureController` 在开始录音、导入、改设置时写入；界面不直接读，不用触发刷新。
+    @ObservationIgnored var engine: TranscriptionEngine = .speech
     /// 每转写完（或失败）一段后调用，录音窗口据此刷新。
     @ObservationIgnored var onJobFinished: ((Job) -> Void)?
     /// 录音 id → 词表（课件里的术语）。

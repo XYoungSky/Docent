@@ -131,18 +131,6 @@ struct Recording: Codable, Identifiable, Equatable, Sendable {
         offset(ofSegment: index).map { $0 + seconds }
     }
 
-    /// 录音时间 → 哪个分段的哪个位置（回放时用来高亮当前句）。超出范围时取最近的一端。
-    func locate(_ time: Double) -> (segment: Int, seconds: Double)? {
-        let segments = playable
-        guard let last = segments.last else { return nil }
-        var offset = 0.0
-        for segment in segments {
-            if time < offset + segment.duration { return (segment.index, max(0, time - offset)) }
-            offset += segment.duration
-        }
-        return (last.index, last.duration)
-    }
-
     /// 下一个分段的序号。
     var nextSegmentIndex: Int { (segments.map(\.index).max() ?? 0) + 1 }
 }

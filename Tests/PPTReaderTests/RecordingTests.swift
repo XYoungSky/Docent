@@ -38,19 +38,6 @@ struct RecordingTests {
         #expect(r.time(segment: 3, at: 1) == nil)
     }
 
-    @Test("从录音时间找回分段和段内位置；超出范围取最近的一端")
-    func locate() throws {
-        let r = recording([segment(1, 300), segment(2, 0, .damaged), segment(3, 100)])
-        func at(_ time: Double) -> [Double]? { r.locate(time).map { [Double($0.segment), $0.seconds] } }
-        #expect(at(0) == [1, 0])
-        #expect(at(299.5) == [1, 299.5])
-        #expect(at(300) == [3, 0])
-        #expect(at(350) == [3, 50])
-        #expect(at(1_000) == [3, 100])
-        #expect(at(-5) == [1, 0])
-        #expect(recording([]).locate(10) == nil)
-    }
-
     @Test("分段文件名和下一个序号")
     func naming() {
         #expect(Recording.Segment.fileName(7) == "segment-007.m4a")

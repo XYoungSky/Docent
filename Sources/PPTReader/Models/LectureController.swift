@@ -55,10 +55,10 @@ final class LectureController {
     /// 开始录音失败、录音中出错停下、导入失败的原因。
     var problem: String?
 
-    /// 正在整理的录音（「AI 整理」）。
-    var organizing: [String: OrganizeState] = [:]
-    /// 正在导入的录音和进度（0…1）。
-    var importing: [String: Double] = [:]
+    /// 正在整理的录音（「AI 整理」）。只有「课堂录音」窗口读，它在回调里自己拉取，SwiftUI 不读。
+    @ObservationIgnored var organizing: [String: OrganizeState] = [:]
+    /// 正在导入的录音和进度（0…1）。同上，只有「课堂录音」窗口读。
+    @ObservationIgnored var importing: [String: Double] = [:]
 
     @ObservationIgnored var context: () -> Context? = { nil }
     @ObservationIgnored let settings: AppSettings

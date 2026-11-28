@@ -139,8 +139,9 @@ private struct WhisperModelRow: View {
     private var failed: Bool { if case .failed = model.state { true } else { false } }
 
     private var detail: String {
-        switch model.state {
-        case .missing: tr("未下载 · 约 650 MB", "Not downloaded · about 650 MB")
+        let total = ByteCountFormatter.string(fromByteCount: WhisperModel.approximateBytes, countStyle: .file)
+        return switch model.state {
+        case .missing: tr("未下载 · 约 \(total)", "Not downloaded · about \(total)")
         case .downloading(let fraction): tr("正在下载 \(Int(fraction * 100))%", "Downloading \(Int(fraction * 100))%")
         case .preparing: tr("正在准备模型，首次约需三分钟", "Preparing the model; the first time takes about three minutes")
         case .ready: tr("已下载", "Downloaded") + (size.isEmpty ? "" : " · " + size)

@@ -277,7 +277,8 @@ struct RecordButton: View {
     }
 }
 
-/// 工具栏右键菜单和菜单栏「录音」菜单共用的项目。
+/// 工具栏麦克风的右键菜单。菜单栏的「录音」菜单（`AppCommands`）另写一份：那里要带快捷键、
+/// 低于 macOS 26 时显示为不可用，还多了批注开关和导出，和这里的项目不完全相同。
 struct RecordingMenuItems: View {
     @Environment(AppModel.self) private var model
 

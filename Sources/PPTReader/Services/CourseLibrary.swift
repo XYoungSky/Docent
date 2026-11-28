@@ -43,17 +43,6 @@ final class CourseLibrary {
         }
     }
 
-    func node(for url: URL) -> FileNode? {
-        func find(_ nodes: [FileNode]) -> FileNode? {
-            for node in nodes {
-                if node.url == url { return node }
-                if let children = node.children, let hit = find(children) { return hit }
-            }
-            return nil
-        }
-        return find(nodes)
-    }
-
     nonisolated private static func scan(_ directory: URL, depth: Int) -> [FileNode] {
         guard depth < maxDepth else { return [] }
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isHiddenKey]

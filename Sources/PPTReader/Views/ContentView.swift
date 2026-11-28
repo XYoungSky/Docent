@@ -10,7 +10,6 @@ struct ContentView: View {
         MainSplitView(model: model, showsSidebar: showsSidebar, showsChat: showsChat && model.reader != nil)
             .background(WindowChrome())
             .ignoresSafeArea()
-            .onChange(of: settings.hasAPIKey) { model.chat.pushMeta() }
             .onChange(of: settings.chatFontSize) { model.chat.pushMeta() }
             .onChange(of: settings.chatSerif) { model.chat.pushMeta() }
             .onChange(of: Localizer.shared.code) { model.chat.pushAll() }

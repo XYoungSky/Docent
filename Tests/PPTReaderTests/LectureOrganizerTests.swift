@@ -126,7 +126,7 @@ struct LectureOrganizerTests {
         #expect(O.parseDecks("没有", candidates: decks) == nil)
     }
 
-    // MARK: - 第 2 步
+    // MARK: - 第 3 步：补充要点与课程安排
 
     private let alignDecks = [
         O.Deck(path: "/c/a.pdf", title: "a", pages: ["Process states", String(repeating: "x", count: 3_000), ""]),
@@ -182,7 +182,7 @@ struct LectureOrganizerTests {
         #expect(item.kind == .supplement && item.page == 2)
     }
 
-    // MARK: - 纠正转写
+    // MARK: - 第 2 步：纠正转写
 
     @Test("纠正和找要点的请求都以同样的课件全文开头（同一个模型时共用缓存）；每行带编号和时间")
     func correctionRequest() throws {

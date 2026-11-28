@@ -256,7 +256,7 @@ enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
     static func detect(_ baseURL: String) -> ProviderPreset {
         if OpenAIClient.isDeepSeek(baseURL) { return .deepSeek }
         if OpenAIClient.isKimiCode(baseURL) { return .kimiCode }
-        if baseURL.lowercased().contains("moonshot") { return .kimiPlatform }
+        if OpenAIClient.isKimiPlatform(baseURL) { return .kimiPlatform }
         if OpenAIClient.isOpenRouter(baseURL) { return .openRouter }
         return .custom
     }

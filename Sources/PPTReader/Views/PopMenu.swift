@@ -168,8 +168,6 @@ final class PopMenu {
     private var cardTop: CGFloat = 0
     private var hosting: NSView?
 
-    var isShowing: Bool { panel != nil }
-
     func show(_ items: [PopMenuItem], placement: Placement, in window: NSWindow?, minWidth: CGFloat = 196) {
         dismiss(animated: false)
         guard let window, items.contains(where: { $0.kind == .action }) else { return }

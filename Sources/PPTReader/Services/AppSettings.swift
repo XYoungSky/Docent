@@ -18,9 +18,7 @@ struct ConnectionConfig: Sendable {
 
     /// 要在请求里显式标出缓存断点的模型：OpenRouter 上的 Claude（OpenAI、DeepSeek 等是自动缓存，不用标）。
     var needsCacheBreakpoints: Bool {
-        guard kind == .openRouter else { return false }
-        let name = model.lowercased()
-        return name.hasPrefix("anthropic/") || name.hasPrefix("~anthropic/")
+        kind == .openRouter && OpenAIClient.isAnthropicModel(model)
     }
 
     /// 服务商的缓存大约能保留多久；为空表示较长（DeepSeek 为数小时到数天）或不清楚，界面上不提示过期。
@@ -313,8 +311,6 @@ final class AppSettings {
         keyCache[id] = key
         return key
     }
-
-    var apiKey: String { apiKey(for: activeProviderID) }
 
     func apiKey(for id: UUID) -> String {
         let key = storedKey(for: id)
