@@ -96,9 +96,15 @@ struct RecordingSettings: View {
             }
         }
         .onAppear {
-            let count = RecordingStore.shared.all().count
-            size = tr("\(count) 条录音 · ", "\(count) recordings · ") + ByteCountFormatter.string(fromByteCount: RecordingStore.shared.size(), countStyle: .file)
             device = AVCaptureDevice.default(for: .audio)?.localizedName ?? tr("未找到输入设备", "No input device")
+            // 要读每条录音的清单、遍历所有音频文件，录音多了会卡一下，放到后台
+            Task.detached {
+                let store = RecordingStore.shared
+                let count = store.all().count, bytes = store.size()
+                await MainActor.run {
+                    size = tr("\(count) 条录音 · ", "\(count) recordings · ") + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                }
+            }
         }
     }
 }

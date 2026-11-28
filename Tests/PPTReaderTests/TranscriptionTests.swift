@@ -92,7 +92,8 @@ struct TranscriptionTests {
             #expect(saved.segments.map(\.state) == [.complete, .complete, .damaged, .damaged, .complete])
             #expect(saved.segments.map(\.transcribed) == [true, true, false, false, false])
             #expect(store.transcript(r.id).map(\.text) == ["segment-002.m4a en_GB PCB,Dijkstra"])
-            #expect(queue.lastError != nil && queue.isIdle)
+            #expect(Array(queue.failures.keys) == [TranscriptionQueue.Job(recording: r.id, segment: 5)])
+            #expect(queue.isIdle)
         }
     }
 

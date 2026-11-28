@@ -67,9 +67,22 @@ final class RecordingsWindow: NSObject {
         sendDetail(recording)
     }
 
+    /// 上次从磁盘读出的录音和其中整理过的。录音时每秒只是更新时长，用它就够了，不用每秒在主线程上
+    /// 把所有录音的清单和整理结果都读一遍；录音开始、切段、转写完、整理完这些时候会重新读（`reload`）。
+    private var listCache: (recordings: [Recording], organized: Set<String>)?
+
+    /// - Parameter reading: false 时用上次读出的列表（每秒的时长刷新）。
     @discardableResult
-    private func sendList() -> [Recording] {
-        let recordings = store.all()
+    private func sendList(reading: Bool = true) -> [Recording] {
+        let cache: (recordings: [Recording], organized: Set<String>)
+        if !reading, let listCache {
+            cache = listCache
+        } else {
+            let all = store.all()
+            cache = (all, Set(all.map(\.id).filter { store.organized($0) != nil }))
+            listCache = cache
+        }
+        let recordings = cache.recordings
         if selected == nil || !recordings.contains(where: { $0.id == selected }) { selected = recordings.first?.id }
         let elapsed = lectures?.recorder.elapsed
         send("Recordings.setList", [
@@ -80,7 +93,7 @@ final class RecordingsWindow: NSObject {
             "items": recordings.map { recording in
                 let status = status(of: recording)
                 return RecordingsPayload.item(recording, status: status, elapsed: status == .recording ? elapsed : nil,
-                                              organized: store.organized(recording.id) != nil,
+                                              organized: cache.organized.contains(recording.id),
                                               progress: lectures?.importing[recording.id])
             },
         ])
@@ -99,8 +112,10 @@ final class RecordingsWindow: NSObject {
             live = (lectures.captionFinal, lectures.captionVolatile)
             duration = lectures.recorder.elapsed
         }
+        var failures: [Int: String] = [:]
+        for (job, error) in lectures?.transcription.failures ?? [:] where job.recording == recording.id { failures[job.segment] = error }
         var payload = RecordingsPayload.detail(recording, lines: store.transcript(recording.id), status: status,
-                                               queued: queued, duration: duration, live: live,
+                                               queued: queued, failures: failures, duration: duration, live: live,
                                                progress: lectures?.importing[recording.id])
         if let result = store.organized(recording.id) { payload["supplements"] = RecordingsPayload.supplements(result) }
         if let corrections = store.corrections(recording.id) {
@@ -120,7 +135,7 @@ final class RecordingsWindow: NSObject {
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isVisible else { return }
-                if self.lectures?.isRecording == true { self.sendList() }
+                if self.lectures?.isRecording == true { self.sendList(reading: false) }
             }
         }
     }

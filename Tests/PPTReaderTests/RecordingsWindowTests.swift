@@ -28,14 +28,15 @@ struct RecordingsWindowTests {
         #expect(JSONSerialization.isValidJSONObject(item))
     }
 
-    @Test("详情：句子换算成录音时间（跳过损坏的分段），分段标出是否在排队")
+    @Test("详情：句子换算成录音时间（跳过损坏的分段），分段标出是否在排队、转写失败的原因")
     func detail() throws {
         let lines = [
             TranscriptLine(segment: 1, start: 2, end: 4, text: "a"),
             TranscriptLine(segment: 2, start: 1, end: 2, text: "lost"),
             TranscriptLine(segment: 3, start: 5, end: 7, text: "b"),
         ]
-        let payload = RecordingsPayload.detail(recording(), lines: lines, status: .transcribing, queued: [3])
+        let payload = RecordingsPayload.detail(recording(), lines: lines, status: .transcribing, queued: [3],
+                                               failures: [1: "模型加载失败"])
         let mapped = try #require(payload["lines"] as? [[String: Any]])
         #expect(mapped.map { $0["text"] as? String } == ["a", "b"])
         #expect(mapped.map { $0["t"] as? Double } == [2, 305])
@@ -43,6 +44,7 @@ struct RecordingsWindowTests {
         let segments = try #require(payload["segments"] as? [[String: Any]])
         #expect(segments.map { $0["state"] as? String } == ["complete", "damaged", "complete"])
         #expect(segments.map { $0["queued"] as? Bool } == [false, false, true])
+        #expect(segments.map { $0["error"] as? String } == ["模型加载失败", nil, nil])
         #expect(payload["deck"] as? String == "04.pdf")
         #expect(payload["live"] == nil)
         #expect(JSONSerialization.isValidJSONObject(payload))

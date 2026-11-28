@@ -213,8 +213,9 @@ final class TranscriptionQueue {
 
     private(set) var pending: [Job] = []
     private(set) var current: Job?
-    /// 最近一次失败的原因（显示在录音窗口里）。失败的分段留着“没转写”，下次启动再试。
-    private(set) var lastError: String?
+    /// 转写失败的分段和原因，「课堂录音」窗口在那一段的位置显示。失败的分段留着“没转写”，下次启动再试；
+    /// 这一段之后转写成功就去掉。
+    private(set) var failures: [Job: String] = [:]
 
     /// 由 `LectureController` 在开始录音、导入、改设置时写入；界面不直接读，不用触发刷新。
     @ObservationIgnored var engine: TranscriptionEngine = .speech
@@ -308,11 +309,11 @@ final class TranscriptionQueue {
             try store.update(job.recording) { recording in
                 if let i = recording.segments.firstIndex(where: { $0.index == job.segment }) { recording.segments[i].transcribed = true }
             }
-            lastError = nil
+            failures[job] = nil
         } catch is CancellationError {
             return
         } catch {
-            lastError = error.localizedDescription
+            failures[job] = error.localizedDescription
         }
     }
 }

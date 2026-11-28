@@ -25,8 +25,10 @@ enum RecordingsPayload {
     /// - Parameters:
     ///   - queued: 正在排队或正在转写的分段。
     ///   - live: 正在录音时的实时字幕（定稿的文字、还会变的文字）。
+    /// - Parameter failures: 转写失败的分段（序号 → 原因）。
     static func detail(_ recording: Recording, lines: [TranscriptLine], status: Status, queued: Set<Int>,
-                       duration: Double? = nil, live: (String, String)? = nil, progress: Double? = nil) -> [String: Any] {
+                       failures: [Int: String] = [:], duration: Double? = nil, live: (String, String)? = nil,
+                       progress: Double? = nil) -> [String: Any] {
         var payload: [String: Any] = [
             "id": recording.id,
             "title": recording.title,
@@ -36,13 +38,15 @@ enum RecordingsPayload {
             "status": status.rawValue,
             "tags": recording.displayTags,
             "segments": recording.segments.map { segment -> [String: Any] in
-                [
+                var item: [String: Any] = [
                     "index": segment.index,
                     "duration": segment.duration,
                     "state": segment.state.rawValue,
                     "transcribed": segment.transcribed,
                     "queued": queued.contains(segment.index) || status == .recording || status == .importing,
                 ]
+                if let error = failures[segment.index] { item["error"] = error }
+                return item
             },
             // 换算成录音时间；损坏分段里的句子（不应该有）没法回放，去掉
             "lines": lines.compactMap { line -> [String: Any]? in

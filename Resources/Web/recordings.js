@@ -7,7 +7,8 @@
 //     recordShortcut: 开始 / 停止录音的快捷键（如 "⇧⌘R"），用户没设快捷键时为 null；没有录音时的提示里用
 //   Recordings.showDetail({id, title, startedAt, duration, locale, tags, deck, status, progress?, segments, lines,
 //                          live?, supplements?, corrections?, organize?})
-//     segments: [{index, duration, state: 'complete'|'damaged'|'recording', transcribed, queued}]
+//     segments: [{index, duration, state: 'complete'|'damaged'|'recording', transcribed, queued, error?}]
+//       error: 这次运行里转写这一段失败的原因
 //     lines: [{segment, start, t, end, text}]：t、end 是录音时间（秒，已按分段换算好）；segment + start 是句子在分段里的位置
 //     live: {text, volatile}：正在录音时的实时字幕
 //     supplements: [{kind: 'supplement'|'arrangement', deck, deckTitle, page, point, quote, t}]（整理过才有）
@@ -650,9 +651,11 @@
         body.appendChild(row);
       }
       if (segment.state === 'complete' && !segment.transcribed) {
+        // 失败的原因只在这次运行里知道（重启后会重试），有就带上
+        const reason = segment.error ? t(`（${segment.error}）`, ` (${segment.error})`) : '';
         body.appendChild(segment.queued === false
-          ? notice('pending', t(`第 ${segment.index} 段转写失败，将在下次启动时重试。`,
-            `Segment ${segment.index} failed to transcribe; it will be retried at next launch.`))
+          ? notice('pending', t(`第 ${segment.index} 段转写失败${reason}，将在下次启动时重试。`,
+            `Segment ${segment.index} failed to transcribe${reason}; it will be retried at next launch.`))
           : notice('pending', t(`正在转写第 ${segment.index} 段…`, `Transcribing segment ${segment.index}…`), true));
       }
     }
