@@ -224,6 +224,8 @@ final class RecordingsWindow: NSObject {
         send("Recordings.setList", [
             "lang": Localizer.shared.code,
             "selected": selected.map { $0 as Any } ?? NSNull(),
+            // 空状态的提示里显示当前的录音快捷键（可以在设置里改，也可以清掉）
+            "recordShortcut": ShortcutStore.shared.label(for: .record).map { $0 as Any } ?? NSNull(),
             "items": recordings.map { recording in
                 let status = status(of: recording)
                 return RecordingsPayload.item(recording, status: status, elapsed: status == .recording ? elapsed : nil,

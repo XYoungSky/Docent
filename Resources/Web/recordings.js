@@ -1,17 +1,27 @@
 // 课堂录音窗口：左边是录音列表（按课程分组），右边是回放、转写，以及整理出的补充要点和课程安排。
 // 原生端调用：
-//   Recordings.setList({lang, items, selected})
-//     items: [{id, title, course, tags, startedAt(毫秒), duration(秒), status: 'recording'|'transcribing'|'ready', organized, elapsed?}]
-//   Recordings.showDetail({id, title, startedAt, duration, locale, deck, status, segments, lines, live, supplements, organize})
-//     supplements: [{kind: 'supplement'|'arrangement', deck, deckTitle, page, point, quote, t}]（整理过才有）
-//     corrections: [{segment, start, text}]：纠正过的句子（整理过才有）；lines 里的 segment + start 对得上
+//   Recordings.setList({lang, items, selected, recordShortcut})
+//     items: [{id, title, course, tags, startedAt(毫秒), duration(秒), status, organized, elapsed?, progress?}]
+//       status: 'recording' | 'importing' | 'transcribing' | 'ready'
+//       elapsed: 正在录音时已录的秒数；progress: 正在导入时的进度（0…1）
+//     recordShortcut: 开始 / 停止录音的快捷键（如 "⇧⌘R"），用户没设快捷键时为 null；没有录音时的提示里用
+//   Recordings.showDetail({id, title, startedAt, duration, locale, tags, deck, status, progress?, segments, lines,
+//                          live?, supplements?, corrections?, organize?})
 //     segments: [{index, duration, state: 'complete'|'damaged'|'recording', transcribed, queued}]
-//     lines: [{t, end, text}]，t 是录音时间（秒，已按分段换算好）；segment 标出所属分段
+//     lines: [{segment, start, t, end, text}]：t、end 是录音时间（秒，已按分段换算好）；segment + start 是句子在分段里的位置
+//     live: {text, volatile}：正在录音时的实时字幕
+//     supplements: [{kind: 'supplement'|'arrangement', deck, deckTitle, page, point, quote, t}]（整理过才有）
+//     corrections: [{segment, start, text}]：纠正过的句子（整理过才有），用 segment + start 对上 lines
+//     organize: 「AI 整理」进行中的状态（没在整理时没有）
+//       {stage: 'finding'} / {stage: 'choosing', decks: [{path, title, folder, readable, suggested, reason, recorded}]}
+//       / {stage: 'running', step, message, done, total} / {stage: 'failed', message}
 //   Recordings.setPlayback({time, playing, rate})  播放时每 0.25 秒一次；两次之间由这里按速度补帧，进度条才顺滑
 //   Recordings.setLive({text, volatile})  正在录音时的实时字幕
 //   Recordings.toast(message)
-// 发回原生端：ready / select / play / pause / seek / rate / organize / organizeConfirm / organizeCancel / openPage / rename / editTags
-//   / reveal / exportAudio / exportTab / delete
+// 发回原生端（messageHandlers.recordings）：
+//   ready / import / play / pause / seek {time, play} / rate {rate} / openPage {deck, page}
+//   带 id 的：select / organize / organizeConfirm {decks} / organizeCancel / rename / editTags / reveal / retranscribe
+//     / exportAudio / exportTab {tab} / delete
 //
 // 动效的原则：已经在页面上的元素尽量原地更新、不重建（重建会让状态点的呼吸、转圈和过渡动画从头开始，看起来一跳一跳的）；
 // 换录音、换标签页时新内容淡入；整理面板展开、收起和换阶段时高度平滑过渡。系统打开“减少动态效果”时都不做。
@@ -48,6 +58,8 @@
   let listQuery = '';
   /** 用户自己滚动了转写：几秒内不自动滚到当前句。 */
   let manualScrollUntil = 0;
+  /** 开始 / 停止录音的快捷键（由原生端传来，用户可以改）；没设快捷键时为 null。 */
+  let recordShortcut = null;
 
   // ---------- 动效 ----------
 
@@ -224,6 +236,7 @@
     $('import').setAttribute('aria-label', $('import').title);
     $('list-search-input').placeholder = t('搜索标题、标签、日期', 'Search titles, tags, dates');
     const list = $('list');
+    list.setAttribute('aria-label', t('录音列表', 'Recordings'));
     const shown = items.filter(matchesList);
     const wanted = [];
     const fresh = [];
@@ -623,10 +636,10 @@
           span.dataset.t = line.t;
           span.dataset.end = line.end;
           const fix = fixedText.get(`${line.segment}:${Number(line.start).toFixed(3)}`);
-          let html = fix ? diffHTML(line.text, fix) : escape(line.text);
           if (fix) { span.classList.add('fixed'); span.title = t('原文：', 'Original: ') + line.text; }
-          if (pattern) html = html.replace(pattern, (m) => { matches += 1; return `<mark>${m}</mark>`; });
-          span.innerHTML = html + ' ';
+          const shown = runsHTML(fix ? diffRuns(line.text, fix) : [{ text: line.text, ins: false }], pattern);
+          matches += shown.matches;
+          span.innerHTML = shown.html + ' ';
           span.addEventListener('click', () => {
             if (window.getSelection().toString()) return;   // 选文字复制时不跳
             seek(line.t, true);
@@ -653,8 +666,12 @@
     if (needle) toast(matches ? t(`找到 ${matches} 处`, `${matches} matches`) : t('无匹配项', 'No matches'));
   }
 
-  /** 纠正后的句子：和原句逐词比较，新出现或改过的词标出来。 */
-  function diffHTML(before, after) {
+  /**
+   * 纠正后的句子：和原句逐词比较，切成连续的文字片段 [{text, ins}]，新出现或改过的词 ins 为 true。
+   * 词之间用一个空格连起来；相邻两个改动的词之间的空格也算改动，标记连成一段。
+   * 返回纯文字片段而不是 HTML：搜索要在纯文字上找（见 runsHTML）。
+   */
+  function diffRuns(before, after) {
     const a = before.split(/\s+/).filter(Boolean);
     const b = after.split(/\s+/).filter(Boolean);
     // 最长公共子序列（句子都很短，直接用表）
@@ -664,15 +681,59 @@
         dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
       }
     }
-    const out = [];
+    const words = [];
     let i = 0;
     let j = 0;
     while (j < b.length) {
-      if (i < a.length && a[i] === b[j]) { out.push(escape(b[j])); i += 1; j += 1; }
+      if (i < a.length && a[i] === b[j]) { words.push({ text: b[j], ins: false }); i += 1; j += 1; }
       else if (i < a.length && dp[i + 1][j] >= dp[i][j + 1]) { i += 1; }
-      else { out.push(`<ins>${escape(b[j])}</ins>`); j += 1; }
+      else { words.push({ text: b[j], ins: true }); j += 1; }
     }
-    return out.join(' ').replace(/<\/ins> <ins>/g, ' ');
+    const runs = [];
+    const add = (text, ins) => {
+      const last = runs[runs.length - 1];
+      if (last && last.ins === ins) last.text += text; else runs.push({ text, ins });
+    };
+    words.forEach((word, k) => {
+      if (k > 0) add(' ', words[k - 1].ins && word.ins);
+      add(word.text, word.ins);
+    });
+    return runs;
+  }
+
+  /**
+   * 片段拼成 HTML，同时标出搜索的匹配。先在拼起来的纯文字上找匹配的位置，再逐段转义、包上 <mark>，
+   * 不在转义后的 HTML 上替换：那样搜 “ins”“amp” 之类会把 <ins> 标签和 &amp; 拆坏。
+   * 跨过改动边界的匹配拆成两个 <mark>，分别放在 <ins> 里外。
+   * - Parameter pattern: 带 g 标志的正则，没有搜索时为 null。
+   */
+  function runsHTML(runs, pattern) {
+    const plain = runs.map((run) => run.text).join('');
+    const ranges = pattern ? [...plain.matchAll(pattern)].map((m) => [m.index, m.index + m[0].length]) : [];
+    let html = '';
+    let offset = 0;
+    let r = 0;
+    for (const run of runs) {
+      const end = offset + run.text.length;
+      let piece = '';
+      let pos = offset;
+      while (pos < end) {
+        while (r < ranges.length && ranges[r][1] <= pos) r += 1;
+        const range = ranges[r];
+        if (range && range[0] <= pos) {
+          const stop = Math.min(range[1], end);
+          piece += `<mark>${escape(plain.slice(pos, stop))}</mark>`;
+          pos = stop;
+        } else {
+          const stop = range ? Math.min(range[0], end) : end;
+          piece += escape(plain.slice(pos, stop));
+          pos = stop;
+        }
+      }
+      html += run.ins ? `<ins>${piece}</ins>` : piece;
+      offset = end;
+    }
+    return { html, matches: ranges.length };
   }
 
   function notice(kind, message, spinning) {
@@ -1029,18 +1090,26 @@
 
   // ---------- 没有录音 ----------
 
+  /**
+   * 显示或隐藏“没有录音”。显示着的时候每次都重写文字（只在变了时才真的改）：
+   * 停在这一页时切换语言、改录音快捷键，文字要跟着变。淡入只在刚出现时做。
+   */
   function showEmpty(show) {
     const empty = $('empty');
-    if (empty.hidden === !show) return;
+    const appearing = show && empty.hidden;
     empty.hidden = !show;
     if (!show) return;
-    empty.querySelector('.empty-icon').innerHTML = ICON.mic;
-    $('empty-text').innerHTML = t(
-      '暂无课堂录音<br>打开课件后，点按工具栏中的麦克风或按 <kbd>⇧⌘R</kbd> 开始录音。',
-      'No lectures yet<br>Open a deck, then click the microphone in the toolbar or press <kbd>⇧⌘R</kbd>.');
+    patch(empty.querySelector('.empty-icon'), ICON.mic);
+    const key = recordShortcut ? `<kbd>${escape(recordShortcut)}</kbd>` : '';
+    // 用户没设快捷键时，去掉“或按 …”那半句
+    patch($('empty-text'), t(
+      `暂无课堂录音<br>打开课件后，点按工具栏中的麦克风${key ? `或按 ${key} ` : ''}开始录音。`,
+      `No lectures yet<br>Open a deck, then click the microphone in the toolbar${key ? ` or press ${key}` : ''}.`));
     $('empty-import').textContent = t('导入音频…', 'Import Audio…');
-    enter(empty.firstElementChild, 6, 300);
-    enter($('empty-text'), 6, 300);
+    if (appearing) {
+      enter(empty.firstElementChild, 6, 300);
+      enter($('empty-text'), 6, 300);
+    }
   }
 
   // ---------- 事件 ----------
@@ -1111,6 +1180,8 @@
     setList(payload) {
       const relabel = payload.lang && payload.lang !== lang;
       if (payload.lang) lang = payload.lang;
+      // 没带这个字段时（示例页的部分调用）保持原来的
+      if ('recordShortcut' in payload) recordShortcut = payload.recordShortcut || null;
       items = payload.items || [];
       if (payload.selected !== undefined) selected = payload.selected;
       showEmpty(items.length === 0);
@@ -1265,6 +1336,7 @@
   window.Recordings.setList({
     lang,
     selected: 'a',
+    recordShortcut: '⇧⌘R',
     items: [DEMO.live, DEMO.a, DEMO.b, DEMO.c].map(({ id, title, course, tags, startedAt, duration, status, supplements, elapsed }) =>
       ({ id, title, course, tags, startedAt, duration, status, organized: !!supplements, elapsed })),
   });
@@ -1279,7 +1351,7 @@
   window.__demo = {
     select: demoSelect,
     play: () => { applyPlayback({ playing: true }); demoPlay(true); },
-    lang: (code) => { lang = code; document.documentElement.lang = code === 'zh' ? 'zh-CN' : 'en'; renderList(); renderDetail(true); },
+    lang: (code) => { lang = code; document.documentElement.lang = code === 'zh' ? 'zh-CN' : 'en'; showEmpty(items.length === 0); renderList(); renderDetail(true); },
     tab: (key) => switchTab(key),
     empty: () => window.Recordings.setList({ items: [] }),
     organize: (state) => window.Recordings.showDetail({ ...detail, organize: state }),
