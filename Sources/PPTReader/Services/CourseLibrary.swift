@@ -22,6 +22,17 @@ final class CourseLibrary {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// 最近打开的文件夹改了名、挪了位置。读保存的原始列表：`recentFolders` 里已经去掉了不存在的。
+    func relocate(using remap: PathRemap) {
+        let stored = UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []
+        var seen = Set<String>()
+        let updated = stored.map { remap.folder($0) ?? $0 }.filter { seen.insert($0).inserted }
+        guard updated != stored else { return }
+        UserDefaults.standard.set(updated, forKey: Self.recentKey)
+        recentFolders = updated.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     var fileCount: Int { nodes.reduce(0) { $0 + ($1.isFolder ? $1.allFiles.count : 1) } }
 
     func open(_ url: URL) {

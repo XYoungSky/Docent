@@ -44,8 +44,13 @@ enum AppPaths {
     /// 由路径、修改时间和大小生成的指纹：文件变化后缓存自动失效。
     static func fingerprint(of url: URL) -> String {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        let modified = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        let size = values?.fileSize ?? 0
-        return hash("\(url.standardizedFileURL.path)|\(modified)|\(size)")
+        return fingerprint(path: url.standardizedFileURL.path,
+                           modified: values?.contentModificationDate?.timeIntervalSince1970 ?? 0, size: values?.fileSize ?? 0)
+    }
+
+    /// 同上，修改时间和大小由调用方给出：课件改名后旧路径已经没有文件了，用新文件的修改时间和大小
+    /// （改名、移动都不会变）算出旧路径的指纹，就能找到原来的缓存（`DeckRegistry.relocateCaches`）。
+    static func fingerprint(path: String, modified: TimeInterval, size: Int) -> String {
+        hash("\(path)|\(modified)|\(size)")
     }
 }

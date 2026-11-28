@@ -488,6 +488,17 @@ final class AppSettings {
         courseNotes[course.standardizedFileURL.path] ?? ""
     }
 
+    /// 课程文件夹改了名、挪了位置：课程说明跟过去。新位置已经有说明时保留新的。
+    func relocateCourseNotes(using remap: PathRemap) {
+        var notes = courseNotes
+        for (path, text) in courseNotes {
+            guard let new = remap.folder(path), notes[new] == nil else { continue }
+            notes[path] = nil
+            notes[new] = text
+        }
+        if notes != courseNotes { courseNotes = notes }
+    }
+
     func setCourseNotes(_ text: String, for course: URL) {
         let key = course.standardizedFileURL.path
         let trimmed = String(text.prefix(Self.courseNotesLimit))

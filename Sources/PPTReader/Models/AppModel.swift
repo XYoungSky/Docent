@@ -33,12 +33,14 @@ final class AppModel {
         didSet { if selectedFile != oldValue { openSelectedFile() } }
     }
 
-    @ObservationIgnored private let store = ChatStore()
+    @ObservationIgnored let store = ChatStore()
+    /// 打开过的课件，改名、挪位置后据此把数据改过去（`AppModel+Decks`）。
+    @ObservationIgnored let registry = DeckRegistry()
     @ObservationIgnored private let tracker: StudyTracker
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     /// 打开课件后跳到这一页（从课堂录音的补充要点打开时）。
     @ObservationIgnored private var pendingPage: Int?
-    @ObservationIgnored private static let lastFileKey = "library.lastFile"
+    @ObservationIgnored static let lastFileKey = "library.lastFile"
 
     init() {
         chat = ChatController(settings: settings, store: store, stats: stats)
@@ -53,6 +55,9 @@ final class AppModel {
                                              deckPath: reader.sourceURL.path, pages: reader.promptText?.pages ?? [])
         }
         Self.shared = self
+        // 课件改了名、挪了位置的话，先把数据改过去，再打开上次的文件夹和课件
+        relocateMovedDecks()
+        registerKnownDecks()
         if let folder = library.recentFolders.first {
             library.open(folder)
             if let last = UserDefaults.standard.string(forKey: Self.lastFileKey),
@@ -111,6 +116,9 @@ final class AppModel {
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
+                // 没有对话的课件可能是挪过位置的：先把以前的数据接上（要在转换、读对话之前）
+                await self.prepareToOpen(url)
+                guard !Task.isCancelled else { return }
                 var pdfURL = url
                 if kind.needsConversion {
                     if let cached = DocumentConverter.cachedPDF(for: url) {

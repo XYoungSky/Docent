@@ -171,6 +171,31 @@ extension RecordingStore {
         try writeJSON(corrections, Self.correctionsName, in: id)
     }
 
+    /// 课件、课程文件夹改了位置：录音记下的课程文件夹、课件，以及整理结果里对到的课件都改过去，
+    /// 课件上的批注和「AI 整理」找相关课件才对得上。
+    func relocate(using remap: PathRemap) {
+        for recording in all() {
+            var updated = recording
+            updated.coursePath = recording.coursePath.map { remap.folder($0) ?? $0 }
+            updated.deckPath = recording.deckPath.map { remap.file($0) ?? $0 }
+            updated.relatedDecks = recording.relatedDecks.map { remap.file($0) ?? $0 }
+            if updated != recording {
+                _ = try? update(recording.id) { current in
+                    current.coursePath = updated.coursePath
+                    current.deckPath = updated.deckPath
+                    current.relatedDecks = updated.relatedDecks
+                }
+            }
+            guard var result = organized(recording.id) else { continue }
+            let before = result
+            result.decks = result.decks.map { remap.file($0) ?? $0 }
+            for index in result.supplements.indices {
+                result.supplements[index].deck = result.supplements[index].deck.map { remap.file($0) ?? $0 }
+            }
+            if result != before { try? writeJSON(result, Self.organizedName, in: recording.id) }
+        }
+    }
+
     /// 重新转写后，旧的纠正版对不上新的句子，去掉。
     func removeCorrections(_ id: String) {
         try? FileManager.default.removeItem(at: folder(id).appendingPathComponent(Self.correctionsName))

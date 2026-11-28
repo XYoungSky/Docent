@@ -213,6 +213,29 @@ final class StatsStore {
         scheduleSave(delay: 0)
     }
 
+    /// 所有记过统计的课件（登记课件用）。
+    var deckPaths: Set<String> { Set(log.days.values.flatMap(\.decks.keys)) }
+
+    /// 课件改了位置：每天的记录挪到新路径下；新路径那天已经有记录时合并。
+    func relocate(using remap: PathRemap) {
+        // 同一份课件在很多天里都有，每个路径只判断一次
+        var targets: [String: String] = [:]
+        for path in deckPaths { if let new = remap.file(path) { targets[path] = new } }
+        guard !targets.isEmpty else { return }
+        for (key, day) in log.days {
+            var day = day
+            for (path, entry) in day.decks {
+                guard let new = targets[path] else { continue }
+                day.decks[path] = nil
+                var merged = day.decks[new] ?? DeckDay()
+                merged.merge(entry)
+                day.decks[new] = merged
+            }
+            log.days[key] = day
+        }
+        scheduleSave(delay: 0)
+    }
+
     private func update(deck: String, at date: Date, _ change: (inout DeckDay) -> Void) {
         let key = StatsLog.key(for: date)
         var day = log.days[key] ?? StatsDay()
