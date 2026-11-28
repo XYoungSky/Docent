@@ -16,6 +16,7 @@ extension LectureController {
         let locale = settings.recordingLocale
         let store = self.store
         transcription.engine = settings.transcriptionEngine
+        noteEngineFallback()
         let title = url.deletingPathExtension().lastPathComponent
 
         let info: AudioImporter.Info

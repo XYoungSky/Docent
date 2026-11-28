@@ -61,4 +61,20 @@ struct WhisperTests {
         AppSettings(defaults: defaults).transcriptionEngine = .whisper
         #expect(AppSettings(defaults: defaults).transcriptionEngine == .whisper)
     }
+
+    @Test("没选过识别方式时默认 Whisper；选过标准、听写的照旧")
+    @MainActor
+    func engineDefault() {
+        let name = "PPTReaderTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(AppSettings(defaults: defaults).transcriptionEngine == .whisper)
+        for engine in [TranscriptionEngine.speech, .dictation] {
+            AppSettings(defaults: defaults).transcriptionEngine = engine
+            #expect(AppSettings(defaults: defaults).transcriptionEngine == engine)
+        }
+        // 认不出的值（比如以后版本加的识别方式）也按默认
+        defaults.set("future", forKey: "recording.engine")
+        #expect(AppSettings(defaults: defaults).transcriptionEngine == .whisper)
+    }
 }

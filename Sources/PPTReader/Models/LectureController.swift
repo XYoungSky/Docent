@@ -122,6 +122,7 @@ final class LectureController {
         transcription.engine = settings.transcriptionEngine
         problem = nil
         dismissSaved()
+        noteEngineFallback()
         Task {
             do {
                 try await recorder.start(title: context.title, coursePath: context.coursePath, deckPath: context.deckPath,
@@ -160,6 +161,27 @@ final class LectureController {
     }
 
     func dismissProblem() { problem = nil }
+
+    /// 选的是 Whisper 但模型还没下载，这次按标准识别转写：录音条上提示几秒，带“下载”。
+    private(set) var engineNotice: String?
+    @ObservationIgnored private var engineNoticeTask: Task<Void, Never>?
+
+    /// 开始录音、导入音频时调用。
+    func noteEngineFallback() {
+        guard settings.transcriptionEngine == .whisper, !WhisperModel.isDownloaded else { return }
+        engineNotice = tr("Whisper 模型未下载，这次用标准识别转写", "The Whisper model isn't downloaded; using Standard this time")
+        engineNoticeTask?.cancel()
+        engineNoticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.engineNotice = nil
+        }
+    }
+
+    func dismissEngineNotice() {
+        engineNoticeTask?.cancel()
+        engineNotice = nil
+    }
 
     func dismissSaved() {
         hideSaved?.cancel()

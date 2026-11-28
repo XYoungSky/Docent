@@ -8,6 +8,19 @@ struct RecordingDock: View {
     var body: some View {
         let lectures = model.lectures
         VStack(spacing: 8) {
+            if let notice = lectures.engineNotice {
+                DockToast {
+                    Image(systemName: "info.circle")
+                        .foregroundStyle(Theme.text3)
+                    Text(notice)
+                        .lineLimit(2)
+                    DockButton(title: tr("下载", "Download")) {
+                        lectures.dismissEngineNotice()
+                        SettingsWindow.show(.recording)
+                    }
+                }
+                .transition(.opacity)
+            }
             if lectures.isRecording {
                 if lectures.showsCaptions, !(lectures.captionFinal.isEmpty && lectures.captionVolatile.isEmpty) {
                     CaptionCard(final: lectures.captionFinal, volatile: lectures.captionVolatile,
@@ -50,6 +63,7 @@ struct RecordingDock: View {
         .animation(Motion.content, value: lectures.showsCaptions)
         .animation(Motion.content, value: lectures.saved)
         .animation(Motion.content, value: lectures.problem)
+        .animation(Motion.content, value: lectures.engineNotice)
     }
 
     static func length(_ seconds: Double) -> String {

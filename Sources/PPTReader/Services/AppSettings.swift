@@ -37,6 +37,10 @@ struct ConnectionConfig: Sendable {
 @MainActor
 @Observable
 final class AppSettings {
+    /// 没选过识别方式时用 Whisper（2.1 起）：课程安排靠日期、数字，标准识别在教室里容易听错、漏掉。
+    /// 模型没下载时按标准识别转写（`LectureTranscriber`），录音条和设置里会提示。选过的照旧。
+    static let defaultTranscriptionEngine = TranscriptionEngine.whisper
+
     /// 第一次启动、旧版本没存地址时用 DeepSeek 的地址。
     static let defaultBaseURL = ProviderPreset.deepSeek.baseURL
     /// 最多保存的服务商数量。
@@ -172,7 +176,7 @@ final class AppSettings {
         recordingLocale = defaults.string(forKey: Key.recordingLocale) ?? "en_US"
         recordingBitRate = [32_000, 64_000].contains(defaults.integer(forKey: Key.recordingBitRate)) ? defaults.integer(forKey: Key.recordingBitRate) : 32_000
         recordingLimitHours = (1...6).contains(defaults.integer(forKey: Key.recordingLimitHours)) ? defaults.integer(forKey: Key.recordingLimitHours) : 3
-        transcriptionEngine = defaults.string(forKey: Key.transcriptionEngine).flatMap(TranscriptionEngine.init(rawValue:)) ?? .speech
+        transcriptionEngine = defaults.string(forKey: Key.transcriptionEngine).flatMap(TranscriptionEngine.init(rawValue:)) ?? Self.defaultTranscriptionEngine
         showLectureAnnotations = defaults.object(forKey: Key.showLectureAnnotations) as? Bool ?? true
         figureOpacity = min(max(defaults.object(forKey: Key.figureOpacity) as? Double ?? 1, Self.figureOpacityRange.lowerBound),
                             Self.figureOpacityRange.upperBound)

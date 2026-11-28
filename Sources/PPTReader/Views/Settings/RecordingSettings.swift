@@ -31,8 +31,8 @@ struct RecordingSettings: View {
                 let whisper = WhisperModel.shared
                 let showsWhisper = settings.transcriptionEngine == .whisper || whisper.state != .missing
                 SettingsRow(title: tr("识别方式", "Recognizer"),
-                            help: tr("标准：系统识别，速度快。\n听写：参考当前课件中的术语，适合安静、近距离的场景；距离较远或有噪音时可能遗漏大量内容。\nWhisper：在本机运行的 OpenAI 模型，口音重、距离远或有噪音时更准确，需先下载模型。\n更改从下一次录音起生效；已有的录音可在「课堂录音」窗口中重新转写。",
-                                     "Standard: the system recognizer; fast.\nDictation: uses terms from the open deck; suited to quiet rooms close to the speaker. At a distance or with noise it may miss much of the speech.\nWhisper: an OpenAI model running on this Mac; more accurate with accents, distance or noise. Download the model first.\nChanges apply from the next recording; existing recordings can be re-transcribed in the Lectures window."),
+                            help: tr("Whisper（推荐）：在本机运行的 OpenAI 模型，口音重、距离远或有噪音时更准确，日期和数字也更少听错。需先下载模型，没下载时按标准识别转写。\n标准：系统识别，速度快。\n听写：参考当前课件中的术语，适合安静、近距离的场景；距离较远或有噪音时可能遗漏大量内容。\n更改从下一次录音起生效；已有的录音可在「课堂录音」窗口中重新转写。",
+                                     "Whisper (recommended): an OpenAI model running on this Mac; more accurate with accents, distance or noise, and mishears fewer dates and numbers. Download the model first; until then Standard is used.\nStandard: the system recognizer; fast.\nDictation: uses terms from the open deck; suited to quiet rooms close to the speaker. At a distance or with noise it may miss much of the speech.\nChanges apply from the next recording; existing recordings can be re-transcribed in the Lectures window."),
                             divider: showsWhisper) {
                     SegmentedPicker(selection: Binding(get: { settings.transcriptionEngine }, set: { value in
                         settings.transcriptionEngine = value
@@ -40,7 +40,7 @@ struct RecordingSettings: View {
                     }), options: [(.speech, tr("标准", "Standard")), (.dictation, tr("听写", "Dictation")), (.whisper, "Whisper")])
                 }
                 if showsWhisper {
-                    WhisperModelRow(model: whisper)
+                    WhisperModelRow(model: whisper, inUse: settings.transcriptionEngine == .whisper)
                         .transition(.opacity)
                 }
             }
@@ -112,6 +112,8 @@ struct RecordingSettings: View {
 /// Whisper 模型：下载、进度、删除。
 private struct WhisperModelRow: View {
     let model: WhisperModel
+    /// 识别方式选的是 Whisper：没下载时要说明这时其实在用标准识别。
+    let inUse: Bool
     @ViewState private var size = ""
 
     var body: some View {
@@ -147,7 +149,9 @@ private struct WhisperModelRow: View {
     private var detail: String {
         let total = ByteCountFormatter.string(fromByteCount: WhisperModel.approximateBytes, countStyle: .file)
         return switch model.state {
-        case .missing: tr("未下载 · 约 \(total)", "Not downloaded · about \(total)")
+        case .missing: inUse
+            ? tr("未下载，暂用标准识别 · 约 \(total)", "Not downloaded; using Standard for now · about \(total)")
+            : tr("未下载 · 约 \(total)", "Not downloaded · about \(total)")
         case .downloading(let fraction): tr("正在下载 \(Int(fraction * 100))%", "Downloading \(Int(fraction * 100))%")
         case .preparing: tr("正在准备模型，首次约需三分钟", "Preparing the model; the first time takes about three minutes")
         case .ready: tr("已下载", "Downloaded") + (size.isEmpty ? "" : " · " + size)

@@ -57,9 +57,9 @@ Requires macOS 26 or later; the first recording asks for microphone access.
 
 1. **Record**: click the microphone in the toolbar or press ⇧⌘R. A recording bar appears below the slides with the time and level; pause, stop or show live captions from it. Audio is saved in 5-minute segments, so an unexpected quit loses at most the segment being recorded. Recording stops after 3 hours by default, with a reminder 5 minutes before.
 2. **Transcribe**: each segment is transcribed on your Mac as soon as it's recorded. Choose the accent (US, UK, Australian and other English, or Mandarin) and the recognizer:
+   - **Whisper** (default): OpenAI's open-source model, running on your Mac. Much more accurate with accents, distance or noise, and mishears fewer dates and numbers. Download the model (about 650 MB) in Settings → Lectures first; the first use takes a few minutes to prepare, and Standard is used until the model is there. A 15-minute lecture takes about 1–2 minutes.
    - **Standard**: the system recognizer; fast.
    - **Dictation**: uses terms from the open deck; best in quiet rooms close to the speaker.
-   - **Whisper**: OpenAI's open-source model, running on your Mac. Much more accurate with accents, distance or noise. Download the model (about 650 MB) in Settings → Lectures first; the first use takes a few minutes to prepare. A 15-minute lecture takes about 1–2 minutes.
 
    Existing recordings can be transcribed again with another recognizer from ⋯ → Re-transcribe in the Lectures window.
 3. **Play back**: in the Lectures window (⌥⌘R, or the button at the bottom left of the sidebar), recordings are grouped by course code and searchable. The transcript follows playback; click any sentence to play from there.
