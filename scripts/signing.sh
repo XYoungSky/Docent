@@ -19,6 +19,9 @@ NAME="Docent Signing"
 KEYCHAIN="$HOME/Library/Keychains/Docent-Signing.keychain-db"
 PW_SERVICE="Docent Signing Keychain"
 PW_ACCOUNT="build"
+# 用系统自带的 LibreSSL：PATH 里的 OpenSSL 3（Homebrew、conda）默认用 AES 和 SHA-256 加密 .p12，
+# security import 不认，会报 “MAC verification failed”。
+OPENSSL=/usr/bin/openssl
 
 password() {
   security find-generic-password -s "$PW_SERVICE" -a "$PW_ACCOUNT" -w 2>/dev/null
@@ -43,7 +46,7 @@ new_keychain() {
     echo "已经有 $KEYCHAIN。要重新生成，先删掉它：security delete-keychain \"$KEYCHAIN\"" >&2
     exit 1
   fi
-  local pw; pw=$(openssl rand -hex 24)
+  local pw; pw=$($OPENSSL rand -hex 24)
   # 只有最后一行（密码）输出到 stdout，调用方用 $(…) 取。
   {
     security create-keychain -p "$pw" "$KEYCHAIN"
@@ -80,10 +83,10 @@ extendedKeyUsage = critical, codeSigning
 subjectKeyIdentifier = hash
 EOF
     # 有效期 30 年：证书过期后签不了名，换证书又会让用户再允许一次。
-    openssl req -x509 -newkey rsa:3072 -nodes -keyout "$work/key.pem" -out "$work/cert.pem" \
+    $OPENSSL req -x509 -newkey rsa:3072 -nodes -keyout "$work/key.pem" -out "$work/cert.pem" \
       -days 10950 -config "$work/cert.cnf" 2>/dev/null
-    p12pw=$(openssl rand -hex 16)
-    openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" -out "$work/id.p12" \
+    p12pw=$($OPENSSL rand -hex 16)
+    $OPENSSL pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" -out "$work/id.p12" \
       -passout "pass:$p12pw" -name "$NAME"
     pw=$(new_keychain)
     import_p12 "$work/id.p12" "$p12pw" "$pw"
@@ -123,7 +126,7 @@ EOF
   status)
     if sha=$(unlock); then
       echo "证书 “$NAME”，SHA-1 $sha"
-      security find-certificate -c "$NAME" -p "$KEYCHAIN" | openssl x509 -noout -enddate
+      security find-certificate -c "$NAME" -p "$KEYCHAIN" | $OPENSSL x509 -noout -enddate
     else
       echo "没有证书（./scripts/signing.sh create 生成），build-app.sh 会用临时签名。"
       exit 1
