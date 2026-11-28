@@ -7,8 +7,8 @@ import WebKit
 final class FigurePreview: NSObject {
     static let shared = FigurePreview()
 
-    private var panel: FigurePanel?
-    private var webView: FigureWebView?
+    private var panel: FloatingPanel?
+    private var webView: PanelWebView?
     private var isReady = false
     private var pending: [String: Any]?
     private var title = ""
@@ -40,12 +40,10 @@ final class FigurePreview: NSObject {
 
     // MARK: - 窗口
 
-    private func makePanel() -> FigurePanel {
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(ScriptMessageProxy { [weak self] body in self?.receive(body) }, name: "figure")
-        let webView = FigureWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+    private func makePanel() -> FloatingPanel {
+        let size = NSSize(width: 800, height: 600)
+        let webView = PanelWebView.make(size: size, handler: "figure") { [weak self] body in self?.receive(body) }
         webView.navigationDelegate = self
-        webView.setValue(false, forKey: "drawsBackground")
         webView.onMagnify = { [weak self] magnification, point in
             self?.evaluate("Figure.pinch(\(magnification), \(point.x), \(point.y))")
         }
@@ -56,26 +54,15 @@ final class FigurePreview: NSObject {
             self?.evaluate("Figure.setMoveMode(\(option))")
         }
 
-        let panel = FigurePanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                                styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                                backing: .buffered, defer: false)
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = true
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.isReleasedWhenClosed = false
+        let panel = FloatingPanel.make(size: size, minSize: NSSize(width: 440, height: 300),
+                                       background: Theme.canvasNSColor, content: webView)
+        // 移动窗口只靠顶部拖动条和 ⌥ + 拖动（见 PanelWebView），在图表上拖动是平移
         panel.isMovableByWindowBackground = false
-        panel.backgroundColor = Theme.canvasNSColor
-        panel.minSize = NSSize(width: 440, height: 300)
-        panel.contentView = webView
         panel.onClose = { [weak self] in self?.pending = nil }
 
         self.panel = panel
         self.webView = webView
-        if let directory = WebAssets.directory {
-            webView.loadFileURL(directory.appendingPathComponent("figure.html"), allowingReadAccessTo: directory)
-        }
+        webView.loadWebPage("figure.html")
         return panel
     }
 
@@ -134,12 +121,8 @@ final class FigurePreview: NSObject {
     }
 
     private func call(_ function: String, _ arguments: Any...) {
-        let encoded = arguments.compactMap { argument -> String? in
-            guard let data = try? JSONSerialization.data(withJSONObject: argument, options: [.fragmentsAllowed]) else { return nil }
-            return String(data: data, encoding: .utf8)
-        }
-        guard encoded.count == arguments.count else { return }
-        evaluate("\(function)(\(encoded.joined(separator: ",")))")
+        guard isReady else { return }
+        webView?.callFunction(function, arguments, log: "figure")
     }
 
     private func evaluate(_ script: String) {
@@ -227,87 +210,6 @@ extension FigurePreview: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         isReady = false
         panel?.close()
-        if let directory = WebAssets.directory {
-            webView.loadFileURL(directory.appendingPathComponent("figure.html"), allowingReadAccessTo: directory)
-        }
-    }
-}
-
-final class FigurePanel: NSPanel {
-    var onClose: (() -> Void)?
-
-    override var canBecomeKey: Bool { true }
-
-    override func close() {
-        super.close()
-        onClose?()
-    }
-
-    override func cancelOperation(_ sender: Any?) {
-        close()
-    }
-}
-
-/// 把触控板捏合、智能缩放转发给网页，由网页自己缩放图表；顶部拖动条和 ⌥ + 拖动用来移动窗口。
-final class FigureWebView: WKWebView {
-    /// 顶部这么高的区域用来拖动窗口（和标题栏同高，红绿灯在这一行）。与 figure.css 的 #drag-strip 一致。
-    static let dragStripHeight: CGFloat = 28
-
-    var onMagnify: ((CGFloat, NSPoint) -> Void)?
-    var onSmartMagnify: ((NSPoint) -> Void)?
-    /// ⌥ 按下 / 松开，网页据此切换光标。
-    var onModifiersChanged: ((Bool) -> Void)?
-    private var optionDown = false
-
-    /// 移动窗口要在原生端同步处理：`performDrag(with:)` 需要原始的按下事件，
-    /// 让网页 postMessage 通知过来时已经晚了。拖动窗口时不交给网页，图表也就不会跟着平移。
-    override func mouseDown(with event: NSEvent) {
-        let option = event.modifierFlags.contains(.option)
-        if let window, option || pagePoint(event).y < Self.dragStripHeight {
-            window.performDrag(with: event)
-            return
-        }
-        super.mouseDown(with: event)
-    }
-
-    override func flagsChanged(with event: NSEvent) {
-        super.flagsChanged(with: event)
-        let option = event.modifierFlags.contains(.option)
-        guard option != optionDown else { return }
-        optionDown = option
-        onModifiersChanged?(option)
-    }
-
-    override func magnify(with event: NSEvent) {
-        onMagnify?(event.magnification, pagePoint(event))
-    }
-
-    override func smartMagnify(with event: NSEvent) {
-        onSmartMagnify?(pagePoint(event))
-    }
-
-    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
-        menu.items.removeAll()
-        super.willOpenMenu(menu, with: event)
-    }
-
-    /// 窗口坐标 → 网页坐标（左上为原点）。
-    private func pagePoint(_ event: NSEvent) -> NSPoint {
-        let local = convert(event.locationInWindow, from: nil)
-        return isFlipped ? local : NSPoint(x: local.x, y: bounds.height - local.y)
-    }
-}
-
-/// 不强引用接收者的脚本消息处理器。
-final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
-    private let handler: @MainActor (Any) -> Void
-
-    init(_ handler: @escaping @MainActor (Any) -> Void) {
-        self.handler = handler
-    }
-
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        let body = message.body
-        MainActor.assumeIsolated { handler(body) }
+        webView.loadWebPage("figure.html")
     }
 }

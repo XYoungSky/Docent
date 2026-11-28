@@ -12,8 +12,7 @@ enum StatsWindow {
             let hosting = NSHostingController(rootView: StatsView(stats: model.stats, library: model.library) { [weak model] url in
                 if url.hasDirectoryPath { model?.openFolder(url) } else { model?.openDeck(url) }
                 // 回到主窗口
-                NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true || $0.title == "PPTReader" }?
-                    .makeKeyAndOrderFront(nil)
+                NSApp.readerWindow?.makeKeyAndOrderFront(nil)
             })
             hosting.sizingOptions = []
             let window = NSWindow(contentViewController: hosting)

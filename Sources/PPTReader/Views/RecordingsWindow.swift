@@ -156,8 +156,8 @@ enum RecordingsPayload {
 final class RecordingsWindow: NSObject {
     static let shared = RecordingsWindow()
 
-    private var panel: FigurePanel?
-    private var webView: FigureWebView?
+    private var panel: FloatingPanel?
+    private var webView: PanelWebView?
     private var isReady = false
     private var selected: String?
     private let player = RecordingPlayer()
@@ -501,25 +501,11 @@ final class RecordingsWindow: NSObject {
 
     // MARK: - 窗口
 
-    private func makePanel() -> FigurePanel {
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(ScriptMessageProxy { [weak self] body in self?.receive(body) }, name: "recordings")
-        let webView = FigureWebView(frame: NSRect(x: 0, y: 0, width: 940, height: 660), configuration: configuration)
-        webView.setValue(false, forKey: "drawsBackground")
-
-        let panel = FigurePanel(contentRect: NSRect(x: 0, y: 0, width: 940, height: 660),
-                                styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                                backing: .buffered, defer: false)
-        panel.title = tr("课堂录音", "Lectures")
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = true
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.isReleasedWhenClosed = false
-        panel.backgroundColor = Theme.panelNSColor
-        panel.minSize = NSSize(width: 640, height: 440)
-        panel.contentView = webView
+    private func makePanel() -> FloatingPanel {
+        let size = NSSize(width: 940, height: 660)
+        let webView = PanelWebView.make(size: size, handler: "recordings") { [weak self] body in self?.receive(body) }
+        let panel = FloatingPanel.make(size: size, minSize: NSSize(width: 640, height: 440), title: tr("课堂录音", "Lectures"),
+                                       background: Theme.panelNSColor, content: webView)
         panel.onClose = { [weak self] in
             self?.player.pause()
             self?.ticker?.invalidate()
@@ -528,34 +514,17 @@ final class RecordingsWindow: NSObject {
 
         self.panel = panel
         self.webView = webView
-        if let directory = WebAssets.directory {
-            webView.loadFileURL(directory.appendingPathComponent("recordings.html"), allowingReadAccessTo: directory)
-        }
+        webView.loadWebPage("recordings.html")
         return panel
     }
 
     /// 第一次打开放在主窗口中间偏右；之后记住用户放的位置。
-    private func place(_ panel: NSPanel) {
-        if panel.setFrameUsingName("RecordingsWindow") { return }
-        let parent = NSApp.mainWindow ?? NSApp.windows.first { $0.title == "PPTReader" }
-        let screen = parent?.screen ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let area = parent?.frame ?? visible
-        let width = min(940, visible.width - 40), height = min(max(area.height * 0.78, 520), visible.height - 40)
-        var origin = NSPoint(x: area.maxX - width - 24, y: area.midY - height / 2)
-        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - width - 8)
-        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - height - 8)
-        panel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: height)), display: false)
-        panel.setFrameAutosaveName("RecordingsWindow")
+    private func place(_ panel: FloatingPanel) {
+        panel.placeBesideMainWindow(autosaveName: "RecordingsWindow", width: 940, heightFraction: 0.78)
     }
 
     private func send(_ function: String, _ payload: Any) {
-        // 不合法的对象（比如 nil、NaN）会让 JSONSerialization 抛出 ObjC 异常直接崩溃，先检查
-        guard isReady, let webView, payload is String || JSONSerialization.isValidJSONObject(payload),
-              let data = try? JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed]),
-              let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("\(function)(\(json))") { _, error in
-            if let error { NSLog("PPTReader recordings JS error: \(error)") }
-        }
+        guard isReady else { return }
+        webView?.callFunction(function, [payload], log: "recordings")
     }
 }

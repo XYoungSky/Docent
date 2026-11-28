@@ -12,7 +12,7 @@ struct PPTReaderApp: App {
     }
 
     var body: some Scene {
-        Window("PPTReader", id: "main") {
+        Window(AppInfo.name, id: "main") {
             ContentView()
                 .environment(model)
                 .environment(model.settings)

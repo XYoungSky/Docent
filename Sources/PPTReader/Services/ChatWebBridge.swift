@@ -38,7 +38,8 @@ final class ChatWebBridge: NSObject {
         webView = ChatWKWebView(frame: .zero, configuration: configuration)
         super.init()
 
-        configuration.userContentController.add(WeakScriptHandler(self), name: "bridge")
+        // super.init 之后才能引用 self；代理不强引用桥对象
+        configuration.userContentController.add(ScriptMessageProxy { [weak self] body in self?.receive(body) }, name: "bridge")
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
@@ -46,24 +47,15 @@ final class ChatWebBridge: NSObject {
     }
 
     private func load() {
-        guard let directory = WebAssets.directory else {
+        if !webView.loadWebPage("index.html") {
             webView.loadHTMLString("<p style='font:13px -apple-system;color:#c00;padding:20px'>Missing Resources/Web</p>", baseURL: nil)
-            return
         }
-        webView.loadFileURL(directory.appendingPathComponent("index.html"), allowingReadAccessTo: directory)
     }
 
     /// 调用网页中的函数，参数以 JSON 传入。
     func call(_ function: String, _ arguments: Any...) {
         guard isReady else { return }
-        let encoded = arguments.compactMap { argument -> String? in
-            guard let data = try? JSONSerialization.data(withJSONObject: argument, options: [.fragmentsAllowed]) else { return nil }
-            return String(data: data, encoding: .utf8)
-        }
-        guard encoded.count == arguments.count else { return }
-        webView.evaluateJavaScript("\(function)(\(encoded.joined(separator: ",")))") { _, error in
-            if let error { NSLog("PPTReader JS error: \(error)") }
-        }
+        webView.callFunction(function, arguments, log: "chat")
     }
 
     fileprivate func receive(_ body: Any) {
@@ -134,17 +126,6 @@ extension ChatWebBridge: WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-/// 避免 WKUserContentController 强引用桥对象。
-private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
-    weak var bridge: ChatWebBridge?
-    init(_ bridge: ChatWebBridge) { self.bridge = bridge }
-
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        let body = message.body
-        MainActor.assumeIsolated { bridge?.receive(body) }
-    }
-}
-
 /// 去掉右键菜单中的“重新载入”等与网页浏览相关的项目。
 private final class ChatWKWebView: WKWebView {
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
@@ -154,22 +135,4 @@ private final class ChatWKWebView: WKWebView {
         menu.items.removeAll { hidden.contains($0.identifier?.rawValue ?? "") }
         super.willOpenMenu(menu, with: event)
     }
-}
-
-enum WebAssets {
-    /// .app 中位于 Contents/Resources/Web；用 `swift run` 开发时向上查找仓库里的 Resources/Web。
-    static let directory: URL? = {
-        let fm = FileManager.default
-        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("Web"),
-           fm.fileExists(atPath: bundled.appendingPathComponent("index.html").path) {
-            return bundled
-        }
-        var url = Bundle.main.executableURL?.deletingLastPathComponent()
-        while let current = url, current.path != "/" {
-            let candidate = current.appendingPathComponent("Resources/Web")
-            if fm.fileExists(atPath: candidate.appendingPathComponent("index.html").path) { return candidate }
-            url = current.deletingLastPathComponent()
-        }
-        return nil
-    }()
 }

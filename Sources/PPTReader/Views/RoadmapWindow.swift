@@ -7,8 +7,8 @@ import WebKit
 final class RoadmapWindow: NSObject {
     static let shared = RoadmapWindow()
 
-    private var panel: FigurePanel?
-    private var webView: FigureWebView?
+    private var panel: FloatingPanel?
+    private var webView: PanelWebView?
     private var isReady = false
     /// 最近一次要显示的内容，网页加载好之前先存着。
     private var pending: (function: String, payload: [String: Any])?
@@ -152,47 +152,20 @@ final class RoadmapWindow: NSObject {
 
     // MARK: - 窗口
 
-    private func makePanel() -> FigurePanel {
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(ScriptMessageProxy { [weak self] body in self?.receive(body) }, name: "roadmap")
-        let webView = FigureWebView(frame: NSRect(x: 0, y: 0, width: 880, height: 680), configuration: configuration)
-        webView.setValue(false, forKey: "drawsBackground")
-
-        let panel = FigurePanel(contentRect: NSRect(x: 0, y: 0, width: 880, height: 680),
-                                styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                                backing: .buffered, defer: false)
-        panel.title = tr("学习路线图", "Study Roadmap")
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = true
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.isReleasedWhenClosed = false
-        panel.backgroundColor = Theme.panelNSColor
-        panel.minSize = NSSize(width: 560, height: 420)
-        panel.contentView = webView
-
+    private func makePanel() -> FloatingPanel {
+        let size = NSSize(width: 880, height: 680)
+        let webView = PanelWebView.make(size: size, handler: "roadmap") { [weak self] body in self?.receive(body) }
+        let panel = FloatingPanel.make(size: size, minSize: NSSize(width: 560, height: 420), title: tr("学习路线图", "Study Roadmap"),
+                                       background: Theme.panelNSColor, content: webView)
         self.panel = panel
         self.webView = webView
-        if let directory = WebAssets.directory {
-            webView.loadFileURL(directory.appendingPathComponent("roadmap.html"), allowingReadAccessTo: directory)
-        }
+        webView.loadWebPage("roadmap.html")
         return panel
     }
 
     /// 第一次打开放在主窗口右侧；之后记住用户放的位置。
-    private func place(_ panel: NSPanel) {
-        if panel.setFrameUsingName("RoadmapWindow") { return }
-        let parent = NSApp.mainWindow ?? NSApp.windows.first { $0.title == "PPTReader" }
-        let screen = parent?.screen ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let area = parent?.frame ?? visible
-        let width = min(880, visible.width - 40), height = min(max(area.height * 0.8, 520), visible.height - 40)
-        var origin = NSPoint(x: area.maxX - width - 24, y: area.midY - height / 2)
-        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - width - 8)
-        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - height - 8)
-        panel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: height)), display: false)
-        panel.setFrameAutosaveName("RoadmapWindow")
+    private func place(_ panel: FloatingPanel) {
+        panel.placeBesideMainWindow(autosaveName: "RoadmapWindow", width: 880, heightFraction: 0.8)
     }
 
     // MARK: - 网页通信
@@ -217,10 +190,7 @@ final class RoadmapWindow: NSObject {
     /// - Parameter remember: 记下来，网页加载好时重发（进度更新不记，免得盖掉要显示的大纲）。
     private func send(_ function: String, _ payload: [String: Any], remember: Bool = true) {
         if remember { pending = (function, payload) }
-        guard isReady, let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
-        webView?.evaluateJavaScript("\(function)(\(json))") { _, error in
-            if let error { NSLog("PPTReader roadmap JS error: \(error)") }
-        }
+        guard isReady else { return }
+        webView?.callFunction(function, [payload], log: "roadmap")
     }
 }
