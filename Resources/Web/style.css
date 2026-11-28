@@ -468,10 +468,10 @@ body.is-empty .edge-fade { display: none; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  transition: background 0.12s, color 0.12s;
 }
 
 .ghost-btn:hover { background: var(--fill-2); color: var(--fg); }
-.ghost-btn { transition: background 0.12s, color 0.12s; }
 .ghost-btn:disabled { cursor: default; }
 .ghost-btn svg { width: 13px; height: 13px; }
 
@@ -486,7 +486,7 @@ body.is-empty .edge-fade { display: none; }
   display: inline-grid;
   place-items: center;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition: background 0.12s, color 0.12s, transform 0.1s;
 }
 
 .icon-btn svg { width: 15px; height: 15px; }
@@ -494,7 +494,6 @@ body.is-empty .edge-fade { display: none; }
 .icon-btn.done { color: #2f9e44; }
 .icon-btn.done svg { animation: pop 0.32s var(--ease-out); }
 .icon-btn:active:not(:disabled) { transform: scale(0.92); }
-.icon-btn { transition: background 0.12s, color 0.12s, transform 0.1s; }
 .icon-btn:disabled { cursor: default; }
 
 .msg-foot {
@@ -647,12 +646,11 @@ body.is-empty .edge-fade { display: none; }
 .suggestion:hover { background: var(--fill-2); color: var(--fg); transform: translateY(-1px); }
 .suggestion:active { transform: translateY(0) scale(0.97); }
 
+/* 空状态最多四个子元素：图标、课件名、页数、建议按钮（renderer.js 的 emptyContent） */
 #empty.show > * { animation: rise 0.5s var(--ease-out) both; }
 #empty.show > :nth-child(2) { animation-delay: 0.04s; }
 #empty.show > :nth-child(3) { animation-delay: 0.08s; }
 #empty.show > :nth-child(4) { animation-delay: 0.12s; }
-#empty.show > :nth-child(5) { animation-delay: 0.16s; }
-#empty.show > :nth-child(6) { animation-delay: 0.2s; }
 .suggestion svg { width: 14px; height: 14px; color: var(--muted); }
 
 /* ---------------------------------------------------------------- 回到底部 */

@@ -32,7 +32,6 @@
         if (map.size >= limit) map.delete(map.keys().next().value);
         map.set(k, v);
       },
-      clear: () => map.clear(),
     };
   }
 
@@ -45,13 +44,31 @@
   // 在 Markdown 解析前把公式替换成占位符，避免 _ * \ 等字符被 Markdown 误解析；
   // 代码块与行内代码中的内容保持原样。
 
-  const PH_OPEN = '';
-  const PH_CLOSE = '';
-  const PH_RE = /(\d+)/g;
+  // 占位符用 Unicode 私用区的两个字符包住编号：正文里几乎不会出现，Markdown 也不会处理它们。
+  // 写成转义序列：直接写字符的话，编辑器里看不见，很容易被误删。
+  const PH_OPEN = '\uE000';
+  const PH_CLOSE = '\uE001';
+  const PH_RE = /\uE000(\d+)\uE001/g;
   const MATH_ENVS = new Set([
     'equation', 'align', 'aligned', 'gather', 'gathered', 'multline', 'split', 'alignat',
     'eqnarray', 'cases', 'matrix', 'pmatrix', 'bmatrix', 'vmatrix', 'Vmatrix', 'array',
   ]);
+
+  /**
+   * 逐行跟踪代码块围栏（``` 或 ~~~）。fence 是当前打开的围栏（没有时为 null），返回这一行之后的围栏，
+   * 以及这一行是否属于代码块（开、闭围栏的那一行也算）。
+   * 闭合的围栏要和打开的是同一种字符、不短于它，而且那一行只有围栏。
+   * 公式保护、裸 SVG 补围栏、流式切块三处共用它，保证对“哪里是代码”的判断一致。
+   */
+  function fenceStep(line, fence) {
+    if (fence) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+      const closes = !!close && close[1][0] === fence[0] && close[1].length >= fence.length;
+      return { fence: closes ? null : fence, code: true };
+    }
+    const open = /^\s*(`{3,}|~{3,})/.exec(line);
+    return open ? { fence: open[1], code: true } : { fence: null, code: false };
+  }
 
   function protectMath(src, store) {
     const lines = src.split('\n');
@@ -63,20 +80,15 @@
       buffer = [];
     };
     for (const line of lines) {
-      if (fence) {
-        out.push(line);
-        const m = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
-        if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
-        continue;
-      }
-      const open = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (open) {
+      const step = fenceStep(line, fence);
+      fence = step.fence;
+      if (step.code) {
+        // 代码块开始前，先处理掉前面攒下的正文（已经在代码块里时 buffer 是空的）
         flush();
-        fence = open[1];
         out.push(line);
-        continue;
+      } else {
+        buffer.push(line);
       }
-      buffer.push(line);
     }
     flush();
     return out.join('\n');
@@ -93,15 +105,9 @@
     let fence = null;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (fence) {
-        out.push(line);
-        const m = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
-        if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
-        continue;
-      }
-      const open = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (open) {
-        fence = open[1];
+      const step = fenceStep(line, fence);
+      fence = step.fence;
+      if (step.code) {
         out.push(line);
         continue;
       }
@@ -631,6 +637,11 @@
   // 其余都会报错。所有绘制排成一队，依次进行。
   let mermaidQueue = Promise.resolve();
 
+  /** mermaid.render 会在 body 下放临时节点（#mmd-N，出错时还有 #dmmd-N 容器），画完或出错后都要清掉。 */
+  function removeMermaidLeftovers() {
+    document.querySelectorAll('body > [id^="dmmd-"], body > [id^="mmd-"]').forEach((n) => n.remove());
+  }
+
   function renderMermaidIn(root, streaming) {
     const blocks = Array.from(root.querySelectorAll('.mermaid-block[data-state="pending"]'));
     if (!blocks.length) return;
@@ -645,8 +656,9 @@
     let mermaid;
     try {
       mermaid = await loadMermaid();
-    } catch (e) {
-      for (const b of blocks) b.querySelector('.mermaid-canvas').innerHTML = `<span class="figure-hint error">${esc(e.message)}</span>`;
+    } catch (_) {
+      // 文案在显示时取，跟随当前语言（加载失败的 Promise 会一直缓存着）
+      for (const b of blocks) b.querySelector('.mermaid-canvas').innerHTML = `<span class="figure-hint error">${t('图表组件加载失败', 'Mermaid failed to load')}</span>`;
       return;
     }
     mermaid.initialize(mermaidConfig());
@@ -663,7 +675,7 @@
           // 常见的语法问题（节点文字里的括号等）自动修正后再试一次
           const repaired = repairMermaid(source);
           if (repaired === source) throw e;
-          document.querySelectorAll('body > [id^="dmmd-"], body > [id^="mmd-"]').forEach((n) => n.remove());
+          removeMermaidLeftovers();
           ({ svg } = await mermaid.render(`mmd-${++mermaidSeq}`, repaired));
         }
         mermaidCache.set(mermaidTheme() + '\u0000' + source, svg);
@@ -674,7 +686,7 @@
         block.dataset.state = 'error';
         block.querySelector('.figure-source').open = true;
       }
-      document.querySelectorAll('body > [id^="dmmd-"], body > [id^="mmd-"]').forEach((n) => n.remove());
+      removeMermaidLeftovers();
     }
   }
 
@@ -736,7 +748,7 @@
   document.fonts.addEventListener('loadingdone', () => scheduleMathLayout());
 
   const state = {
-    meta: { title: '', pageCount: 0, currentPage: 0, hasDocument: false, hasKey: true },
+    meta: { title: '', pageCount: 0, hasDocument: false },
     entries: new Map(),
     pending: new Map(),
     flushTimer: 0,
@@ -747,7 +759,6 @@
   };
 
   const ICONS = {
-    page: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.2L12.5 4.8V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5Z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9 1.8V5h3.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
     auto: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.4 6 14 7.5 9.4 9 8 13.5 6.6 9 2 7.5 6.6 6Z" fill="currentColor"/></svg>',
     copy: ICON_COPY,
     retry: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -828,16 +839,9 @@
     let env = 0;
     let svg = 0;
     for (const line of text.split('\n')) {
-      if (fence) {
-        const m = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
-        if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
-        continue;
-      }
-      const open = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (open) {
-        fence = open[1];
-        continue;
-      }
+      const step = fenceStep(line, fence);
+      fence = step.fence;
+      if (step.code) continue;
       const plain = line.replace(/`[^`]*`/g, ''); // 行内代码里的符号不算
       if ((plain.match(/\$\$/g) || []).length % 2) display = !display;
       // \\[2pt] 是公式里的换行，不是 \[
@@ -1224,8 +1228,8 @@
       (meta.pageCount ? `<p class="deck-pages">${t(`共 ${meta.pageCount} 页`, `${meta.pageCount} pages`)}</p>` : '') +
       '<div class="suggestions">' +
       SUGGESTIONS.map((s) => `<button type="button" class="suggestion" data-action="quick" data-quick="${s.action}">${suggestionIcon(s.icon)}${s.title()}</button>`).join('') +
-      '</div>' +
-      '');
+      '</div>'
+    );
   }
 
   // ---------------------------------------------------------------- 图表放大
@@ -1268,7 +1272,7 @@
   function openFigure(el) {
     const payload = el && figurePayload(el);
     if (!payload) return;
-    post(Object.assign({ type: 'figure', title: state.meta.title || '', lang: state.meta.lang || 'zh', dark: prefersDark.matches }, payload));
+    post(Object.assign({ type: 'figure', title: state.meta.title || '', lang: state.meta.lang || 'zh' }, payload));
   }
 
   // ---------------------------------------------------------------- 交互
@@ -1384,7 +1388,13 @@
     if (state.meta.fontSize) document.documentElement.style.setProperty('--font-size', `${state.meta.fontSize}px`);
     document.body.classList.toggle('serif', !!state.meta.serif);
     document.documentElement.lang = state.meta.lang === 'en' ? 'en' : 'zh-CN';
+    localizeChrome();
     scheduleMathLayout();
+  }
+
+  /** 页面里固定的控件（不随消息重建的）的文字，语言变了重新设。 */
+  function localizeChrome() {
+    $jump.setAttribute('aria-label', t('回到底部', 'Scroll to bottom'));
   }
 
   // ---------------------------------------------------------------- 对外接口
@@ -1432,10 +1442,10 @@
       applyMeta();
       if (state.entries.size === 0) updateEmpty();
     },
-    scrollToBottom,
     renderMarkdown, // 便于调试
   };
 
+  localizeChrome();
   updateEmpty();
   post({ type: 'ready' });
 })();

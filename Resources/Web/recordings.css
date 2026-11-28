@@ -44,6 +44,9 @@
 
 * { box-sizing: border-box; }
 
+/* 带 hidden 属性的一律不显示：否则元素自己写了 display（flex、grid…）时 hidden 会失效 */
+[hidden] { display: none !important; }
+
 html, body {
   height: 100%;
   margin: 0;
@@ -565,8 +568,6 @@ button.icon svg { width: 16px; height: 16px; }
 
 .line:hover { background: var(--fill); }
 .line.current { background: var(--accent-soft); }
-.line.spoken { color: var(--fg); }
-.para.later .text { color: var(--fg); }
 
 mark {
   background: rgba(240, 190, 60, 0.35);
@@ -645,7 +646,6 @@ mark {
   line-height: 1.6;
 }
 
-#empty[hidden] { display: none; }
 #empty p { max-width: 340px; margin: 0; }
 
 button.secondary {
@@ -698,8 +698,6 @@ button.secondary:hover { background: var(--hairline-strong); }
 #menu .hint { margin-left: auto; padding-left: 18px; color: var(--muted); font-size: 11.5px; }
 #menu button:disabled { color: var(--muted); opacity: 0.55; cursor: default; }
 #menu button:disabled:hover { background: none; }
-
-#menu[hidden] { display: none; }
 
 #menu button {
   display: flex;

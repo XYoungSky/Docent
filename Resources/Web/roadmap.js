@@ -5,7 +5,14 @@
 //     outline: [{ title, pages: [start, end], children: [...] }]，页码从 1 开始，含首尾
 //     touched: 碰过的页码数组；current: 当前页
 //   Roadmap.setProgress({ touched, current })   对话或翻页后更新进度，不重建大纲
-// 发回原生端（messageHandlers.roadmap）：{ type: 'goto', page } / { type: 'regenerate' }
+//   Roadmap.showStatus({ lang, state, message, title?, pageCount?, action? })   还没有大纲时显示一段状态
+//     state: loading（生成中）/ error / empty（还没有路线图）/ noDeck（没有打开课件）
+//     action: 按钮上的文字（“生成路线图”“重试”），没有时不显示按钮
+// 发回原生端（messageHandlers.roadmap）：
+//   { type: 'ready' }          网页加载好了，原生端这时才开始调用上面的函数
+//   { type: 'goto', page }     点节点、页码条或“下一页”
+//   { type: 'regenerate' }     顶部的“重新生成”
+//   { type: 'generate' }       状态页上的按钮（生成或重试）
 //
 // 直接在浏览器里打开（没有原生端）时显示一份示例课件，用作视觉稿。
 (() => {
@@ -163,7 +170,7 @@
       + (state === 'done' ? CHECK : '')
       + `<span class="label">${esc(node.title)}</span><span class="pages">${pageLabel(node)}</span>`
       + (state === 'partial' ? `<span class="progress" style="--progress:${(s.done / s.total * 100).toFixed(1)}%"></span>` : '');
-    pill.setAttribute('aria-label', `${node.title}，${tip(node, s, true)}`);
+    pill.setAttribute('aria-label', `${node.title}${t('，', ', ')}${tip(node, s, true)}`);
 
     let toggle = el.querySelector('.toggle');
     if (node.children.length) {
@@ -287,6 +294,7 @@
     $remaining.dataset.page = next || '';
 
     // 页码条
+    $strip.setAttribute('aria-label', t('每页的进度', 'Progress by page'));
     const inOutline = new Set(covered);
     if ($strip.childElementCount !== data.pageCount) {
       $strip.innerHTML = '';
@@ -318,7 +326,7 @@
     // 只给数字：进度，部分完成时再列出剩余的页
     let progress = t(`进度 ${s.done}/${s.total}`, `${s.done}/${s.total} covered`);
     if (s.done > 0 && s.left.length) progress += t(` · 未覆盖：第 ${pageList(s.left)} 页`, ` · not covered: ${pageList(s.left)}`);
-    return plain ? `${range}，${progress}` : `<strong>${range}</strong> · ${progress}`;
+    return plain ? `${range}${t('，', ', ')}${progress}` : `<strong>${range}</strong> · ${progress}`;
   }
 
   function showTip(el) {

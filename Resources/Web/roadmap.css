@@ -41,6 +41,9 @@
 
 * { box-sizing: border-box; }
 
+/* 带 hidden 属性的一律不显示：否则元素自己写了 display（flex、grid…）时 hidden 会失效 */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   background: var(--bg);
@@ -372,8 +375,6 @@ body.in-app #header { padding-top: 42px; }
   text-align: center;
 }
 
-#status[hidden], .summary-row[hidden], #strip[hidden], #regenerate[hidden] { display: none; }
-
 #status-text {
   margin: 0;
   color: var(--fg-2);
@@ -395,7 +396,6 @@ body.in-app #header { padding-top: 42px; }
 #status.error .status-icon {
   border-radius: 50%;
   background: var(--accent-soft);
-  -webkit-mask: none;
   position: relative;
 }
 
