@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "PPTReader",
+    name: "Docent",
     platforms: [.macOS(.v14)],
     dependencies: [
         // 本机 Whisper 转写（Core ML，在神经网络引擎上运行）。只用其中的 WhisperKit 库。
@@ -10,14 +10,14 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "PPTReader",
+            name: "Docent",
             dependencies: [.product(name: "WhisperKit", package: "WhisperKit")],
-            path: "Sources/PPTReader"
+            path: "Sources/Docent"
         ),
         .testTarget(
-            name: "PPTReaderTests",
-            dependencies: ["PPTReader"],
-            path: "Tests/PPTReaderTests"
+            name: "DocentTests",
+            dependencies: ["Docent"],
+            path: "Tests/DocentTests"
         ),
     ]
 )

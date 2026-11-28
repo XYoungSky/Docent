@@ -1,7 +1,7 @@
 /*
- * PPTReader 讲解面板渲染器
+ * Docent 讲解面板渲染器
  * Markdown（markdown-it）+ LaTeX（KaTeX）+ 代码高亮（highlight.js）+ SVG + Mermaid + 行内 HTML，
- * 所有 HTML 经 DOMPurify 清洗。Swift 通过 window.PPT 推送消息，网页通过 bridge 回传事件。
+ * 所有 HTML 经 DOMPurify 清洗。Swift 通过 window.Chat 推送消息，网页通过 bridge 回传事件。
  */
 (() => {
   'use strict';
@@ -1399,7 +1399,7 @@
 
   // ---------------------------------------------------------------- 对外接口
 
-  window.PPT = {
+  window.Chat = {
     reset(payload) {
       clearTimeout(state.flushTimer);
       state.flushTimer = 0;

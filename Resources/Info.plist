@@ -12,11 +12,11 @@
 	<key>CFBundleDisplayName</key>
 	<string>Docent</string>
 	<key>CFBundleExecutable</key>
-	<string>PPTReader</string>
+	<string>Docent</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.pptreader.PPTReader</string>
+	<string>local.docent.Docent</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -43,7 +43,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Docent · 导读 — AI study companion for course slides (formerly PPTReader)</string>
+	<string>Docent · 导读 — AI study companion for course slides</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 </dict>

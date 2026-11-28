@@ -11,7 +11,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-tests_build=.build/out/Intermediates.noindex/PPTReader.build/Debug/PPTReaderTests-p.build
+tests_build=.build/out/Intermediates.noindex/Docent.build/Debug/DocentTests-p.build
 for attempt in 1 2 3 4 5; do
     output=$(swift test "$@" 2>&1)
     code=$?

@@ -10,14 +10,14 @@
 #   ./scripts/signing.sh import <文件>   # 在另一台 Mac 上导入备份
 #   ./scripts/signing.sh unlock          # 给 build-app.sh 用：解锁并输出证书的 SHA-1
 #
-# 证书放在单独的钥匙串 ~/Library/Keychains/PPTReader-Signing.keychain-db 里（不在项目目录，
+# 证书放在单独的钥匙串 ~/Library/Keychains/Docent-Signing.keychain-db 里（不在项目目录，
 # 不随 iCloud 同步）。这个钥匙串的密码是随机生成的，存在登录钥匙串里，打包时自动取出解锁。
 # 丢了证书再生成一张新的，用户升级时会再被问一次钥匙串，之后又不再问。
 set -euo pipefail
 
-NAME="PPTReader Signing"
-KEYCHAIN="$HOME/Library/Keychains/PPTReader-Signing.keychain-db"
-PW_SERVICE="PPTReader Signing Keychain"
+NAME="Docent Signing"
+KEYCHAIN="$HOME/Library/Keychains/Docent-Signing.keychain-db"
+PW_SERVICE="Docent Signing Keychain"
 PW_ACCOUNT="build"
 
 password() {
@@ -49,7 +49,7 @@ new_keychain() {
     security create-keychain -p "$pw" "$KEYCHAIN"
     security set-keychain-settings "$KEYCHAIN"   # 不自动锁定
     security add-generic-password -U -s "$PW_SERVICE" -a "$PW_ACCOUNT" -w "$pw" -T /usr/bin/security \
-      -j "PPTReader 打包时用来解锁签名钥匙串" "$HOME/Library/Keychains/login.keychain-db"
+      -j "Docent 打包时用来解锁签名钥匙串" "$HOME/Library/Keychains/login.keychain-db"
     security unlock-keychain -p "$pw" "$KEYCHAIN"
   } >&2
   echo "$pw"
@@ -64,7 +64,7 @@ import_p12() {
 
 case "${1:-}" in
   create)
-    work=$(mktemp -d "${TMPDIR:-/tmp}/pptreader-cert.XXXXXX")
+    work=$(mktemp -d "${TMPDIR:-/tmp}/docent-cert.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     cat > "$work/cert.cnf" <<EOF
 [req]
@@ -88,7 +88,7 @@ EOF
     pw=$(new_keychain)
     import_p12 "$work/id.p12" "$p12pw" "$pw"
     echo "已生成证书 “$NAME”（SHA-1 $(identity)）"
-    echo "   建议备份：./scripts/signing.sh export ~/Documents/PPTReader-Signing.p12"
+    echo "   建议备份：./scripts/signing.sh export ~/Documents/Docent-Signing.p12"
     ;;
   import)
     file="${2:?用法：./scripts/signing.sh import <文件.p12>}"
@@ -109,7 +109,7 @@ EOF
     # 导出私钥时 macOS 一定会弹窗，要求输入签名钥匙串的密码。这个密码是 create 时随机生成的，
     # 存在登录钥匙串里，这里复制到剪贴板，粘贴进弹窗即可。
     password | tr -d '\n' | pbcopy
-    echo "接下来 macOS 会弹窗，要求输入“PPTReader-Signing”钥匙串的密码。"
+    echo "接下来 macOS 会弹窗，要求输入“Docent-Signing”钥匙串的密码。"
     echo "这个密码已经复制到剪贴板，在弹窗里按 ⌘V 粘贴，再点“允许”。"
     if ! security export -k "$KEYCHAIN" -t identities -f pkcs12 -P "$p12pw" -o "$file"; then
       printf '' | pbcopy

@@ -4,7 +4,7 @@ Read your course slides on a Mac with an AI tutor that has read the whole deck. 
 
 **English** · [中文](README.zh-CN.md)
 
-Docent (formerly PPTReader) is a native macOS app. Open a course folder, page through PDF, PowerPoint or Word slides, and ask the AI about them: it has read the whole deck and sees the page you're on.
+Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint or Word slides, and ask the AI about them: it has read the whole deck and sees the page you're on.
 
 ## What it does
 
@@ -88,18 +88,16 @@ All can be changed in Settings → Shortcuts.
 
 ## Privacy and data
 
-- Course folders are read-only. Docent keeps its data in `~/Library/Application Support/PPTReader` (chats, statistics, roadmaps, recordings) and `~/Library/Caches/PPTReader` (conversion and text cache; both folders keep the old name); API keys are in the macOS Keychain.
+- Course folders are read-only. Docent keeps its data in `~/Library/Application Support/Docent` (chats, statistics, roadmaps, recordings) and `~/Library/Caches/Docent` (conversion and text cache); API keys are in the macOS Keychain.
 - When you ask, your provider receives the deck's text, the current page number and screenshot, your selection and recent messages.
 - Recordings and transcripts stay on your Mac. Only **Organize with AI** sends the transcript and the text of the decks you check to a model.
 - Statistics never leave your Mac; clear them in Settings → Data. Delete recordings in the Lectures window.
 
 ## FAQ
 
-**Where did PPTReader go?** From 2.1 it's called Docent. To upgrade, move `Docent.app` to Applications and delete the old `PPTReader.app`. Settings, API keys, chats, statistics and recordings are kept, and Keychain, microphone and Automation permissions carry over.
-
 **I renamed a deck or moved the course folder. Are my chats gone?** No. From 2.1, chats, statistics, course notes and lecture notes on the slides follow a deck when it or its folder is renamed or moved.
 
-**macOS asks for Keychain access after every upgrade.** From 2.0, releases are signed with a fixed certificate: upgrading from 1.9 asks one last time, and later upgrades don't. If you build from source, see signing below.
+**Will macOS ask for Keychain access after every upgrade?** No. Releases are signed with a fixed certificate, so Keychain and microphone permissions survive upgrades. If you build from source, see signing below.
 
 **Do scanned PDFs work?** Yes. Pages without a text layer are recognized automatically (OCR), with progress shown below the slides.
 
@@ -120,7 +118,7 @@ Requires the Xcode Command Line Tools (`xcode-select --install`).
 Builds are ad-hoc signed by default, so every rebuild looks like a new app to macOS and asks again for Keychain and microphone access. Run `./scripts/signing.sh create` once to make a self-signed certificate that later builds use; `./scripts/signing.sh export` backs it up so you can import it on another Mac.
 
 ```
-Sources/PPTReader/
+Sources/Docent/
   App/        entry point, menu commands
   Models/     app state, current deck, chat, roadmap, lecture recording data and organizing
   Services/   model API, prompts, Office conversion, text extraction and OCR, settings, statistics,
