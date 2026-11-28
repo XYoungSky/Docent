@@ -91,7 +91,7 @@ TODO：一句话说明这个版本最主要的变化。
 
 ## 安装与升级
 
-下载 \`$ZIP\`，解压后用其中的 \`$APP_NAME.app\` 替换「应用程序」里的旧版本。设置、API Key、对话记录、学习统计和录音都会保留。
+下载 \`$ZIP\`，解压后把其中的 \`$APP_NAME.app\` 移入「应用程序」，替换旧版本；从 2.0 及更早的版本升级时，应用已经改名，请另外删掉旧的 \`PPTReader.app\`。设置、API Key、对话记录、学习统计和录音都会保留。
 
 需要 Apple Silicon Mac 和 macOS 14 或更新版本；课堂录音需要 macOS 26 或更新版本。打开 PowerPoint / Word 文件需要安装 Microsoft Office，PDF 不需要。
 
@@ -103,7 +103,7 @@ TODO: one-sentence summary.
 
 - TODO
 
-Download \`$ZIP\`, unzip it and replace the old \`$APP_NAME.app\` in Applications; your settings, API keys, chats, statistics and recordings are kept. Requires an Apple Silicon Mac with macOS 14 or later; lecture recording needs macOS 26 or later. The app isn't notarized by Apple; if the first launch is blocked, click "Open Anyway" in System Settings → Privacy & Security. SHA-256 checksums are in \`SHA256SUMS.txt\`.
+Download \`$ZIP\`, unzip it and move \`$APP_NAME.app\` to Applications, replacing the old version; if you're upgrading from 2.0 or earlier, the app was renamed, so also delete the old \`PPTReader.app\`. Your settings, API keys, chats, statistics and recordings are kept. Requires an Apple Silicon Mac with macOS 14 or later; lecture recording needs macOS 26 or later. The app isn't notarized by Apple; if the first launch is blocked, click "Open Anyway" in System Settings → Privacy & Security. SHA-256 checksums are in \`SHA256SUMS.txt\`.
 EOF
 }
 

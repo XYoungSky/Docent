@@ -100,7 +100,7 @@ struct ReaderHeader: View {
         switch model.phase {
         case .ready(let reader): reader.title
         case .loading(let name), .converting(let name, _), .failed(let name, _): name
-        case .empty: "PPTReader"
+        case .empty: AppInfo.name
         }
     }
 

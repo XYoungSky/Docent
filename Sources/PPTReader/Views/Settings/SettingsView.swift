@@ -127,7 +127,7 @@ struct SettingsView: View {
                 }
             }
             Spacer()
-            Text("PPTReader \(AppInfo.version)")
+            Text("\(AppInfo.name) \(AppInfo.version)")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.text3)
                 .padding(.leading, 10)

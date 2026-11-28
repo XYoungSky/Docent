@@ -1,10 +1,10 @@
-# PPTReader
+# Docent · 导读
 
 在 Mac 上看课件，让读过整份课件的 AI 给你讲；上课时录下来，课后整理出课件上没有的内容和课程安排。
 
 [English](README.md) · **中文**
 
-PPTReader 是一个原生 macOS 应用。打开课程文件夹，就能一边翻 PDF、PowerPoint、Word 课件，一边向 AI 提问：它读过整份课件，也看得到你正在看的那一页。
+Docent（导读，原名 PPTReader）是一个原生 macOS 应用。打开课程文件夹，就能一边翻 PDF、PowerPoint、Word 课件，一边向 AI 提问：它读过整份课件，也看得到你正在看的那一页。
 
 ## 能做什么
 
@@ -28,8 +28,8 @@ PPTReader 是一个原生 macOS 应用。打开课程文件夹，就能一边翻
 
 ## 快速开始
 
-1. 从[最新发布页](https://github.com/XYoungSky/PPTReader/releases/latest)下载 `PPTReader-vX.Y-macOS-arm64.zip`，解压后把 `PPTReader.app` 移入「应用程序」。应用没有经过 Apple 公证，第一次打开被拦截时，到「系统设置 → 隐私与安全性」里点「仍要打开」。
-2. 按 ⌘O 打开课程文件夹。课程文件夹是只读的，PPTReader 不会改动里面的任何文件。
+1. 从[最新发布页](https://github.com/XYoungSky/Docent/releases/latest)下载 `Docent-vX.Y-macOS-arm64.zip`，解压后把 `Docent.app` 移入「应用程序」。应用没有经过 Apple 公证，第一次打开被拦截时，到「系统设置 → 隐私与安全性」里点「仍要打开」。
+2. 按 ⌘O 打开课程文件夹。课程文件夹是只读的，Docent 不会改动里面的任何文件。
 3. 打开「设置 → 模型」，添加一个服务商，填上 API Key，点「测试连接」后选一个模型。
 4. 打开一份课件，按 ⌘E。
 
@@ -49,7 +49,7 @@ PPTReader 是一个原生 macOS 应用。打开课程文件夹，就能一边翻
 
 - **按任务选模型**：讲解用强模型，整理学习记录、判断课件这类杂活用便宜的轻量模型。在「设置 → 模型 → 按任务选择模型」里单独设置，没设置的都跟随讲解用的模型。
 - **省钱**：请求按服务商的缓存来组织，连续提问时课件部分大多按缓存价计费；AI 面板顶部的小圆环会显示用了多少上下文、缓存命中了多少。
-- **自动适应**：模型不支持图片、上下文比预期短、某个参数不被接受时，PPTReader 会记下来，下次不再犯；限流和临时故障会自动重试。
+- **自动适应**：模型不支持图片、上下文比预期短、某个参数不被接受时，Docent 会记下来，下次不再犯；限流和临时故障会自动重试。
 
 ## 课堂录音
 
@@ -88,12 +88,16 @@ PPTReader 是一个原生 macOS 应用。打开课程文件夹，就能一边翻
 
 ## 隐私与数据
 
-- 课程文件夹只读。PPTReader 生成的数据都放在 `~/Library/Application Support/PPTReader`（对话、统计、路线图、录音）和 `~/Library/Caches/PPTReader`（转换和文字缓存）；API Key 存在系统钥匙串里。
+- 课程文件夹只读。Docent 生成的数据都放在 `~/Library/Application Support/PPTReader`（对话、统计、路线图、录音）和 `~/Library/Caches/PPTReader`（转换和文字缓存），两个文件夹都沿用原名；API Key 存在系统钥匙串里。
 - 提问时发给模型服务的是：课件文字、当前页码和截图、选中的内容、最近的对话。
 - 录音和转写只在本机。只有点「AI 整理」时，才会把转写和你勾选的课件文字发给模型。
 - 学习统计只保存在本机，可以在「设置 → 数据」里清除；录音可以在「课堂录音」窗口里删除。
 
 ## 常见问题
+
+**原来的 PPTReader 呢？** 从 2.1 起改名为 Docent。升级时把 `Docent.app` 放进「应用程序」，再删掉旧的 `PPTReader.app`。设置、API Key、对话、统计和录音都会保留，钥匙串、麦克风和自动化的授权也不用重新允许。
+
+**课件改了名、课程文件夹挪了位置，对话还在吗？** 在。从 2.1 起，课件或它所在的文件夹改名、挪位置后，对话、统计、课程说明和课件上的录音批注都会跟过去。
 
 **每次升级都要允许访问钥匙串？** 从 2.0 起，安装包用固定的证书签名，从 1.9 升级时最后问一次，之后不再问。自己从源码构建的，见下面的签名说明。
 
@@ -108,7 +112,7 @@ PPTReader 是一个原生 macOS 应用。打开课程文件夹，就能一边翻
 需要 Xcode 命令行工具（`xcode-select --install`）。
 
 ```bash
-./scripts/build-app.sh            # 生成 build/Products.noindex/PPTReader.app
+./scripts/build-app.sh            # 生成 build/Products.noindex/Docent.app
 ./scripts/build-app.sh --install  # 直接安装到 /Applications
 ./scripts/test.sh                 # 运行测试
 ```

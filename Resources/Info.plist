@@ -10,7 +10,7 @@
 		<string>zh-Hans</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>PPTReader</string>
+	<string>Docent</string>
 	<key>CFBundleExecutable</key>
 	<string>PPTReader</string>
 	<key>CFBundleIconFile</key>
@@ -20,7 +20,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>PPTReader</string>
+	<string>Docent</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -32,9 +32,9 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>PPTReader uses PowerPoint or Word to convert slides to PDF (on a copy; originals are never modified). PPTReader 需要调用 PowerPoint / Word 将课件副本转换为 PDF，不会修改原文件。</string>
+	<string>Docent uses PowerPoint or Word to convert slides to PDF (on a copy; originals are never modified). Docent 需要调用 PowerPoint / Word 将课件副本转换为 PDF，不会修改原文件。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>PPTReader records lectures with the microphone and transcribes them on this Mac. Recordings stay on this Mac. PPTReader 使用麦克风录制课堂并在本机转写，录音仅保存在本机。</string>
+	<string>Docent records lectures with the microphone and transcribes them on this Mac. Recordings stay on this Mac. Docent 使用麦克风录制课堂并在本机转写，录音仅保存在本机。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -43,7 +43,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>PPTReader · AI study companion for course slides</string>
+	<string>Docent · 导读 — AI study companion for course slides (formerly PPTReader)</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 </dict>

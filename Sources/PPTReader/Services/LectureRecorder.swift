@@ -98,8 +98,8 @@ enum RecorderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .microphoneDenied:
-            tr("没有麦克风权限。请在「系统设置 → 隐私与安全性 → 麦克风」中允许 PPTReader。",
-               "PPTReader can't use the microphone. Allow it in System Settings → Privacy & Security → Microphone.")
+            tr("没有麦克风权限。请在「系统设置 → 隐私与安全性 → 麦克风」中允许 \(AppInfo.name)。",
+               "\(AppInfo.name) can't use the microphone. Allow it in System Settings → Privacy & Security → Microphone.")
         case .noInput:
             tr("未找到可用的音频输入设备。", "No audio input device was found.")
         case .unsupportedFormat:

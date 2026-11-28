@@ -1,10 +1,10 @@
-# PPTReader
+# Docent · 导读
 
 Read your course slides on a Mac with an AI tutor that has read the whole deck. Record the lecture, and afterwards get what the lecturer said that isn't on the slides, plus anything about how the course runs.
 
 **English** · [中文](README.zh-CN.md)
 
-PPTReader is a native macOS app. Open a course folder, page through PDF, PowerPoint or Word slides, and ask the AI about them: it has read the whole deck and sees the page you're on.
+Docent (formerly PPTReader) is a native macOS app. Open a course folder, page through PDF, PowerPoint or Word slides, and ask the AI about them: it has read the whole deck and sees the page you're on.
 
 ## What it does
 
@@ -28,8 +28,8 @@ PPTReader is a native macOS app. Open a course folder, page through PDF, PowerPo
 
 ## Getting started
 
-1. Download `PPTReader-vX.Y-macOS-arm64.zip` from the [latest release](https://github.com/XYoungSky/PPTReader/releases/latest), unzip it and move `PPTReader.app` to Applications. The app isn't notarized by Apple; if the first launch is blocked, click "Open Anyway" in System Settings → Privacy & Security.
-2. Press ⌘O to open a course folder. Course folders are read-only; PPTReader never changes anything in them.
+1. Download `Docent-vX.Y-macOS-arm64.zip` from the [latest release](https://github.com/XYoungSky/Docent/releases/latest), unzip it and move `Docent.app` to Applications. The app isn't notarized by Apple; if the first launch is blocked, click "Open Anyway" in System Settings → Privacy & Security.
+2. Press ⌘O to open a course folder. Course folders are read-only; Docent never changes anything in them.
 3. In Settings → Model, add a provider, enter your API key, click **Test connection** and choose a model.
 4. Open a deck and press ⌘E.
 
@@ -49,7 +49,7 @@ Any OpenAI-compatible API works. **Add Provider** offers these templates; keep u
 
 - **A model per task**: a strong model for explanations, a cheap one for chores like condensing the study record or finding related decks. Set them in Settings → Model → Models by task; anything you don't set follows the explanation model.
 - **Saves tokens**: requests are laid out for the provider's cache, so on follow-up questions the deck is mostly billed at the cache price. The ring at the top of the AI panel shows how much context was used and how much hit the cache.
-- **Adapts by itself**: when a model doesn't take images, has a shorter context than expected or rejects a parameter, PPTReader remembers and adjusts; rate limits and temporary errors are retried.
+- **Adapts by itself**: when a model doesn't take images, has a shorter context than expected or rejects a parameter, Docent remembers and adjusts; rate limits and temporary errors are retried.
 
 ## Lecture recording
 
@@ -88,12 +88,16 @@ All can be changed in Settings → Shortcuts.
 
 ## Privacy and data
 
-- Course folders are read-only. PPTReader keeps its data in `~/Library/Application Support/PPTReader` (chats, statistics, roadmaps, recordings) and `~/Library/Caches/PPTReader` (conversion and text cache); API keys are in the macOS Keychain.
+- Course folders are read-only. Docent keeps its data in `~/Library/Application Support/PPTReader` (chats, statistics, roadmaps, recordings) and `~/Library/Caches/PPTReader` (conversion and text cache; both folders keep the old name); API keys are in the macOS Keychain.
 - When you ask, your provider receives the deck's text, the current page number and screenshot, your selection and recent messages.
 - Recordings and transcripts stay on your Mac. Only **Organize with AI** sends the transcript and the text of the decks you check to a model.
 - Statistics never leave your Mac; clear them in Settings → Data. Delete recordings in the Lectures window.
 
 ## FAQ
+
+**Where did PPTReader go?** From 2.1 it's called Docent. To upgrade, move `Docent.app` to Applications and delete the old `PPTReader.app`. Settings, API keys, chats, statistics and recordings are kept, and Keychain, microphone and Automation permissions carry over.
+
+**I renamed a deck or moved the course folder. Are my chats gone?** No. From 2.1, chats, statistics, course notes and lecture notes on the slides follow a deck when it or its folder is renamed or moved.
 
 **macOS asks for Keychain access after every upgrade.** From 2.0, releases are signed with a fixed certificate: upgrading from 1.9 asks one last time, and later upgrades don't. If you build from source, see signing below.
 
@@ -108,7 +112,7 @@ All can be changed in Settings → Shortcuts.
 Requires the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
-./scripts/build-app.sh            # → build/Products.noindex/PPTReader.app
+./scripts/build-app.sh            # → build/Products.noindex/Docent.app
 ./scripts/build-app.sh --install  # install straight to /Applications
 ./scripts/test.sh                 # run the tests
 ```

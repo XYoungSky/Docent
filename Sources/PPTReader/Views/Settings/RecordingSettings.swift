@@ -83,8 +83,8 @@ struct RecordingSettings: View {
             }
 
             SettingsCard(title: tr("存储", "Storage"),
-                         help: tr("录音、转写和整理结果保存在 PPTReader 的数据目录中。单条录音可在「课堂录音」窗口中删除。",
-                                  "Audio, transcripts and organized results are stored in PPTReader's data folder. Delete individual recordings in the Lectures window.")) {
+                         help: tr("录音、转写和整理结果保存在应用的数据目录中。单条录音可在「课堂录音」窗口中删除。",
+                                  "Audio, transcripts and organized results are stored in the app's data folder. Delete individual recordings in the Lectures window.")) {
                 SettingsRow(title: tr("课堂录音", "Lectures"), detail: size, divider: false) {
                     HStack(spacing: 8) {
                         Button(tr("打开", "Open")) { RecordingsWindow.shared.show() }

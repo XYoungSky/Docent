@@ -12,8 +12,8 @@ enum ConversionError: LocalizedError {
         case .appMissing(let app):
             tr("需要安装 \(app)", "\(app) is required to open this file")
         case .notAuthorized(let app):
-            tr("请在「系统设置 › 隐私与安全性 › 自动化」中允许 PPTReader 控制 \(app)",
-               "Allow PPTReader to control \(app) in System Settings › Privacy & Security › Automation")
+            tr("请在「系统设置 › 隐私与安全性 › 自动化」中允许 \(AppInfo.name) 控制 \(app)",
+               "Allow \(AppInfo.name) to control \(app) in System Settings › Privacy & Security › Automation")
         case .failed(let message):
             tr("转换失败：", "Conversion failed: ") + message
         case .timedOut:
