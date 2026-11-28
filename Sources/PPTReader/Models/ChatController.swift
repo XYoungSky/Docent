@@ -372,10 +372,7 @@ final class ChatController {
         let recordConfig = settings.connection(for: .record)
         let sameModel = recordConfig.providerID == config.providerID && recordConfig.model == config.model
         let request = PromptBuilder.recordRequest(past: past, context: context, includeCourseware: sameModel)
-        guard let task = try? LLMTask(config: recordConfig, messages: request.messages,
-                                      quirks: settings.quirks(recordConfig.providerID, recordConfig.model),
-                                      maxOutput: settings.outputCap(recordConfig.providerID, recordConfig.model, limit: LLMTask.defaultMaxOutput),
-                                      cacheKey: cacheKey) else { return }
+        guard let task = try? LLMTask(settings: settings, config: recordConfig, messages: request.messages, cacheKey: cacheKey) else { return }
 
         isRecording = true
         let source = thread.sourcePath
@@ -553,12 +550,10 @@ final class ChatController {
         case .gotoPage(let page):
             reader?.pdf.go(to: page)
         case .copy(let text):
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        case .retry(let id):
+            NSPasteboard.copy(text)
+        case .retry(let id), .regenerate(let id):
+            // retry 自己会检查这是不是一条回答
             retry(id)
-        case .regenerate(let id):
-            if let message = messages.first(where: { $0.id == id }), message.role == .assistant { retry(id) }
         case .continueAnswer(let id):
             // 只有最后一条回答被截断时才能接着写
             if messages.last?.id == id, messages.last?.truncated == true, !isStreaming { perform(.continuation) }
@@ -577,7 +572,7 @@ final class ChatController {
         if !info.selection.isEmpty {
             let text = info.selection
             groups.append([
-                PopMenuItem(tr("拷贝", "Copy"), icon: "doc.on.doc", shortcut: "⌘C") { Self.copy(text) },
+                PopMenuItem(tr("拷贝", "Copy"), icon: "doc.on.doc", shortcut: "⌘C") { NSPasteboard.copy(text) },
                 PopMenuItem(tr("引用到输入框", "Quote in reply"), icon: "text.quote") { [weak self] in self?.quote(text) },
             ])
         }
@@ -587,27 +582,22 @@ final class ChatController {
         if let link = info.link {
             groups.append([
                 PopMenuItem(tr("在浏览器中打开", "Open in browser"), icon: "safari") { NSWorkspace.shared.open(link) },
-                PopMenuItem(tr("拷贝链接", "Copy link"), icon: "link") { Self.copy(link.absoluteString) },
+                PopMenuItem(tr("拷贝链接", "Copy link"), icon: "link") { NSPasteboard.copy(link.absoluteString) },
             ])
         }
         if let id = info.messageID, let message = messages.first(where: { $0.id == id }) {
             if info.isAssistant {
-                var group = [PopMenuItem(tr("拷贝整条回答", "Copy answer"), icon: "doc.on.clipboard", enabled: !message.content.isEmpty) { Self.copy(message.content) }]
+                var group = [PopMenuItem(tr("拷贝整条回答", "Copy answer"), icon: "doc.on.clipboard", enabled: !message.content.isEmpty) { NSPasteboard.copy(message.content) }]
                 if message.id == messages.last?.id {
                     group.append(PopMenuItem(tr("重新生成", "Regenerate"), icon: "arrow.clockwise", enabled: !isStreaming) { [weak self] in self?.retry(id) })
                 }
                 groups.append(group)
             } else {
-                groups.append([PopMenuItem(tr("拷贝提问", "Copy question"), icon: "doc.on.clipboard") { Self.copy(message.content) }])
+                groups.append([PopMenuItem(tr("拷贝提问", "Copy question"), icon: "doc.on.clipboard") { NSPasteboard.copy(message.content) }])
             }
         }
         let items = groups.enumerated().flatMap { index, group in index == 0 ? group : [.separator] + group }
         PopMenu.shared.show(items, placement: .at(info.point), in: web.webView.window)
-    }
-
-    private static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// 把讲解中的一段话以引用形式放进输入框。

@@ -28,6 +28,25 @@ extension ChatIntent {
 
 enum SelectionAction: String, CaseIterable {
     case explain, translate, example, ask
+
+    /// 选中工具条和右键菜单上的名字。
+    var title: String {
+        switch self {
+        case .explain: tr("解释", "Explain")
+        case .translate: tr("翻译", "Translate")
+        case .example: tr("举例", "Examples")
+        case .ask: tr("提问", "Ask")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .explain: "sparkles"
+        case .translate: "character.bubble"
+        case .example: "lightbulb"
+        case .ask: "text.bubble"
+        }
+    }
 }
 
 enum QuickAction: String, CaseIterable {
@@ -225,7 +244,7 @@ enum PromptBuilder {
                                    chunkBudget: context.historyChunkBudget)
         var breakdown = systemBreakdown(context, system: system)
         for message in window {
-            let content = message.role == .user ? (message.sentText ?? legacyText(message)) : message.content
+            let content = historyText(message)
             result.append(["role": message.role.rawValue, "content": content])
             breakdown.history += TokenEstimate.of(content) + 4
         }
@@ -289,7 +308,7 @@ enum PromptBuilder {
         var result: [[String: Any]] = [["role": "system", "content": system]]
         var estimate = TokenEstimate.of(system) + 4
         for message in validTurns(past) {
-            let content = message.role == .user ? (message.sentText ?? legacyText(message)) : message.content
+            let content = historyText(message)
             result.append(["role": message.role.rawValue, "content": content])
             estimate += TokenEstimate.of(content) + 4
         }
@@ -403,6 +422,12 @@ enum PromptBuilder {
         return tr("【第 \(page) 页的文字】", "[Text of page \(page)]") + "\n" + String(latest.prefix(6_000))
     }
 
+    /// 一条消息作为历史发送时的文字：提问用发出时保存的原文（`sentText`），回答用正文。
+    /// 发请求、整理学习记录、按 token 切块都用它，三处算出来的必须是同一段文字，前缀和切块边界才一致。
+    private static func historyText(_ message: ChatMessage) -> String {
+        message.role == .user ? (message.sentText ?? legacyText(message)) : message.content
+    }
+
     /// 1.6 之前保存的提问没有原文：按固定格式重建，保证每次请求得到相同的文字。
     private static func legacyText(_ message: ChatMessage) -> String {
         var parts: [String] = []
@@ -456,7 +481,7 @@ enum PromptBuilder {
     /// 这样一次丢掉约半个预算的旧对话，之后能连续几轮保持同样的前缀。
     private static func tokenDrop(_ turns: [ChatMessage], budget: Int, chunkBudget: Int) -> Int {
         let costs = turns.map { message in
-            TokenEstimate.of(message.role == .user ? (message.sentText ?? legacyText(message)) : message.content) + 4
+            TokenEstimate.of(historyText(message)) + 4
         }
         var suffix = Array(repeating: 0, count: costs.count + 1)
         for index in costs.indices.reversed() { suffix[index] = suffix[index + 1] + costs[index] }

@@ -43,6 +43,22 @@ struct LLMTask: Sendable {
         body = try OpenAIClient.makeBody(config: config, messages: messages, options: options).data
     }
 
+    /// 按设置里给这个连接学到的限制组装（`quirks` 和模型报告的输出上限），调用方不用各自再读一遍。
+    /// - Parameter limit: 这类任务最多要多少输出。
+    @MainActor
+    init(settings: AppSettings, config: ConnectionConfig, messages: [[String: Any]],
+         limit: Int = LLMTask.defaultMaxOutput, cacheKey: String?) throws {
+        try self.init(config: config, messages: messages, quirks: settings.quirks(config.providerID, config.model),
+                      maxOutput: settings.outputCap(config.providerID, config.model, limit: limit), cacheKey: cacheKey)
+    }
+
+    /// 从模型输出里取出 JSON：从第一个 `{` 或 `[` 到最后一个 `}` 或 `]`，容忍前后的说明和代码块标记。
+    static func json(in output: String) -> Any? {
+        guard let start = output.firstIndex(where: { $0 == "{" || $0 == "[" }),
+              let end = output.lastIndex(where: { $0 == "}" || $0 == "]" }), start < end else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(output[start...end].utf8))
+    }
+
     static func maxTokens(quirks: ModelQuirks, limit: Int) -> Int? {
         quirks.maxOutput == 0 ? nil : min(limit, quirks.maxOutput ?? limit)
     }

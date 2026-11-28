@@ -77,7 +77,7 @@ private struct RecordingCapsule: View {
                 } else {
                     PulsingDot()
                 }
-                Text(Self.clock(recorder.elapsed))
+                Text(RecordingsPayload.clock(recorder.elapsed))
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
                     .monospacedDigit()
                     .foregroundStyle(Theme.text)
@@ -149,11 +149,6 @@ private struct RecordingCapsule: View {
 
     private var separator: some View {
         Rectangle().fill(Theme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
-    }
-
-    static func clock(_ seconds: Double) -> String {
-        let s = max(0, Int(seconds))
-        return String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
     }
 }
 

@@ -39,18 +39,11 @@ struct RecordingStore: Sendable {
     }
 
     func save(_ recording: Recording) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(recording)
-        try data.write(to: folder(recording.id).appendingPathComponent(Self.manifestName), options: .atomic)
+        try writeJSON(recording, Self.manifestName, in: recording.id)
     }
 
     func load(_ id: String) -> Recording? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: folder(id).appendingPathComponent(Self.manifestName)),
-              let recording = try? decoder.decode(Recording.self, from: data), recording.id == id else { return nil }
+        guard let recording = readJSON(Recording.self, Self.manifestName, in: id), recording.id == id else { return nil }
         return recording
     }
 
@@ -75,13 +68,7 @@ struct RecordingStore: Sendable {
 
     /// 占用的空间（字节）。
     func size(_ id: String? = nil) -> Int64 {
-        let base = id.map(folder) ?? root
-        guard let files = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
-        var total: Int64 = 0
-        for case let url as URL in files {
-            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        }
-        return total
+        AppPaths.size(of: id.map(folder) ?? root)
     }
 
     // MARK: - 修复
@@ -157,5 +144,54 @@ struct RecordingStore: Sendable {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         return String(format: "%04d-%02d-%02d_%02d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0,
                       c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+}
+
+// MARK: - 整理结果（「AI 整理」写在录音文件夹里的文件）
+
+extension RecordingStore {
+    static let organizedName = "supplements.json"
+    static let correctionsName = "corrections.json"
+
+    func organized(_ id: String) -> LectureOrganizer.Result? {
+        readJSON(LectureOrganizer.Result.self, Self.organizedName, in: id)
+    }
+
+    /// 保存整理结果，并在清单里记下相关课件。
+    func saveOrganized(_ result: LectureOrganizer.Result, for id: String) throws {
+        try writeJSON(result, Self.organizedName, in: id)
+        try update(id) { $0.relatedDecks = result.decks }
+    }
+
+    func corrections(_ id: String) -> LectureOrganizer.Corrections? {
+        readJSON(LectureOrganizer.Corrections.self, Self.correctionsName, in: id)
+    }
+
+    func saveCorrections(_ corrections: LectureOrganizer.Corrections, for id: String) throws {
+        try writeJSON(corrections, Self.correctionsName, in: id)
+    }
+
+    /// 重新转写后，旧的纠正版对不上新的句子，去掉。
+    func removeCorrections(_ id: String) {
+        try? FileManager.default.removeItem(at: folder(id).appendingPathComponent(Self.correctionsName))
+    }
+
+    // MARK: - 读写 JSON
+
+    /// 录音文件夹里的 JSON 都用同一种格式：缩进、键排序、ISO 8601 日期，直接打开也看得懂，前后两版也好比对。
+    /// 写入是原子的，写到一半退出不会留下半个文件。
+    private func writeJSON<T: Encodable>(_ value: T, _ name: String, in id: String) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(value).write(to: folder(id).appendingPathComponent(name), options: .atomic)
+    }
+
+    /// 文件不存在或读不出来时返回 nil。
+    private func readJSON<T: Decodable>(_ type: T.Type, _ name: String, in id: String) -> T? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: folder(id).appendingPathComponent(name)) else { return nil }
+        return try? decoder.decode(type, from: data)
     }
 }

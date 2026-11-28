@@ -275,16 +275,10 @@ final class StatsStore {
                 guard reply.error == nil, !reply.content.isEmpty, reply.createdAt < cutoff,
                       index > 0, messages[index - 1].role == .user else { continue }
                 let question = messages[index - 1]
-                let key = StatsLog.key(for: reply.createdAt)
-                var day = log.days[key] ?? StatsDay()
-                var entry = day.decks[thread.sourcePath] ?? DeckDay()
-                if question.explainsPage != nil { entry.explains += 1 } else { entry.questions += 1 }
-                if let page = question.page { entry.insertPage(page) }
-                let tally = StatsLog.tally(reply.usage)
-                entry.tokens += tally
-                day.decks[thread.sourcePath] = entry
-                day.models[reply.model ?? "", default: TokenTally()] += tally
-                log.days[key] = day
+                // 1.9 之前没有按任务记录，补录的也不归到任何任务
+                log.addReply(deck: thread.sourcePath, page: question.page, model: reply.model,
+                             kind: question.explainsPage != nil ? .explain : .question, task: nil,
+                             usage: reply.usage, at: reply.createdAt)
             }
         }
         return log

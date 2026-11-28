@@ -49,10 +49,7 @@ struct DataSettings: View {
     }
 
     private func refreshSize() {
-        let bytes = [AppPaths.convertedPDFs, AppPaths.extractedText].reduce(Int64(0)) { total, dir in
-            let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-            return total + files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
-        }
+        let bytes = AppPaths.size(of: AppPaths.convertedPDFs) + AppPaths.size(of: AppPaths.extractedText)
         cacheSize = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

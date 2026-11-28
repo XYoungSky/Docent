@@ -244,14 +244,14 @@ enum LectureOrganizer {
 
     /// 读出课程编号：去掉空白，转成大写；太长或没有数字的不算（多半不是编号）。
     static func parseCourse(_ output: String) -> String? {
-        guard let object = jsonValue(output) as? [String: Any], let raw = object["course"] as? String else { return nil }
+        guard let object = LLMTask.json(in: output) as? [String: Any], let raw = object["course"] as? String else { return nil }
         let code = raw.replacingOccurrences(of: " ", with: "").uppercased()
         guard (3...16).contains(code.count), code.contains(where: \.isNumber), code.contains(where: \.isLetter) else { return nil }
         return code
     }
 
     static func parseDecks(_ output: String, candidates: [Candidate]) -> [Choice]? {
-        guard let json = jsonValue(output) else { return nil }
+        guard let json = LLMTask.json(in: output) else { return nil }
         let list = ((json as? [String: Any])?["decks"] as? [Any]) ?? (json as? [Any])
         guard let list else { return nil }
         var seen = Set<String>()
@@ -367,7 +367,7 @@ enum LectureOrganizer {
 
     /// 读出纠正：编号要在这一段里；和原句相同、空的、长度变化太大（多半是改写了）的不要。
     static func parseCorrections(_ output: String, part: [(id: Int, line: TimedLine)]) -> [Int: String]? {
-        guard let json = jsonValue(output) else { return nil }
+        guard let json = LLMTask.json(in: output) else { return nil }
         let object = json as? [String: Any]
         guard let list = (object?["fixes"] as? [Any]) ?? (json as? [Any]) else { return nil }
         let originals = Dictionary(part.map { ($0.id, $0.line.text) }, uniquingKeysWith: { first, _ in first })
@@ -422,7 +422,7 @@ enum LectureOrganizer {
     /// 解析一段的结果：类型认不出时当作补充；课件 id 缺省时是第一份；页码限制在那份课件内（越界的当作对不上任何一页）；
     /// 时间限制在这一段附近，读不出时用这一段的开头。没有课件时都当作课程安排。
     static func parseSupplements(_ output: String, decks: [Deck], part: [TimedLine]) -> [Supplement]? {
-        guard let json = jsonValue(output) else { return nil }
+        guard let json = LLMTask.json(in: output) else { return nil }
         let object = json as? [String: Any]
         let list = (object?["items"] as? [Any]) ?? (object?["supplements"] as? [Any]) ?? (json as? [Any])
         guard let list else { return nil }
@@ -448,53 +448,4 @@ enum LectureOrganizer {
         }
     }
 
-    // MARK: - 工具
-
-    /// 从输出里取出 JSON（容忍前后的说明和代码块标记）。
-    static func jsonValue(_ output: String) -> Any? {
-        guard let start = output.firstIndex(where: { $0 == "{" || $0 == "[" }),
-              let end = output.lastIndex(where: { $0 == "}" || $0 == "]" }), start < end else { return nil }
-        return try? JSONSerialization.jsonObject(with: Data(output[start...end].utf8))
-    }
-}
-
-extension RecordingStore {
-    static let organizedName = "supplements.json"
-
-    func organized(_ id: String) -> LectureOrganizer.Result? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: folder(id).appendingPathComponent(Self.organizedName)) else { return nil }
-        return try? decoder.decode(LectureOrganizer.Result.self, from: data)
-    }
-
-    /// 重新转写后，旧的纠正版对不上新的句子，去掉。
-    func removeCorrections(_ id: String) {
-        try? FileManager.default.removeItem(at: folder(id).appendingPathComponent(Self.correctionsName))
-    }
-
-    static let correctionsName = "corrections.json"
-
-    func corrections(_ id: String) -> LectureOrganizer.Corrections? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: folder(id).appendingPathComponent(Self.correctionsName)) else { return nil }
-        return try? decoder.decode(LectureOrganizer.Corrections.self, from: data)
-    }
-
-    func saveCorrections(_ corrections: LectureOrganizer.Corrections, for id: String) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(corrections).write(to: folder(id).appendingPathComponent(Self.correctionsName), options: .atomic)
-    }
-
-    /// 保存整理结果，并在清单里记下相关课件。
-    func saveOrganized(_ result: LectureOrganizer.Result, for id: String) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(result).write(to: folder(id).appendingPathComponent(Self.organizedName), options: .atomic)
-        try update(id) { $0.relatedDecks = result.decks }
-    }
 }

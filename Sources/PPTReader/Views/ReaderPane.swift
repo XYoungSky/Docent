@@ -100,13 +100,12 @@ struct ReaderPane: View {
 
     private func contextItems(_ selection: String?) -> [PopMenuItem] {
         if let text = selection {
-            return [
-                PopMenuItem(tr("解释", "Explain"), icon: "sparkles") { run(.explain, text: text) },
-                PopMenuItem(tr("翻译", "Translate"), icon: "character.bubble") { run(.translate, text: text) },
-                PopMenuItem(tr("举例", "Examples"), icon: "lightbulb") { run(.example, text: text) },
-                PopMenuItem(tr("提问…", "Ask…"), icon: "text.bubble") { run(.ask, text: text) },
+            // 「提问」之后还要输入问题，菜单里按惯例带省略号
+            return SelectionAction.allCases.map { action in
+                PopMenuItem(action == .ask ? action.title + "…" : action.title, icon: action.symbol) { run(action, text: text) }
+            } + [
                 .separator,
-                PopMenuItem(tr("拷贝", "Copy"), icon: "doc.on.doc", shortcut: "⌘C") { copy(text) },
+                PopMenuItem(tr("拷贝", "Copy"), icon: "doc.on.doc", shortcut: "⌘C") { NSPasteboard.copy(text) },
             ]
         }
         let page = reader.currentPage
@@ -115,27 +114,16 @@ struct ReaderPane: View {
                 model.chat.perform(.explainPage(auto: false))
             },
             PopMenuItem(tr("拷贝本页文字", "Copy Page Text"), icon: "doc.on.doc") {
-                copy(reader.text?.text(ofPage: page) ?? reader.document.page(at: page - 1)?.string ?? "")
+                NSPasteboard.copy(reader.text?.text(ofPage: page) ?? reader.document.page(at: page - 1)?.string ?? "")
             },
             .separator,
             PopMenuItem(tr("放大", "Zoom In"), icon: "plus.magnifyingglass", shortcut: ShortcutStore.shared.label(for: .zoomIn)) { reader.pdf.zoomIn() },
             PopMenuItem(tr("缩小", "Zoom Out"), icon: "minus.magnifyingglass", shortcut: ShortcutStore.shared.label(for: .zoomOut)) { reader.pdf.zoomOut() },
             PopMenuItem(tr("适合窗口", "Fit to Window"), icon: "arrow.up.left.and.down.right.magnifyingglass", shortcut: ShortcutStore.shared.label(for: .fitToWindow)) { reader.pdf.fitToWindow() },
             .separator,
-            PopMenuItem(tr("连续滚动", "Continuous"), icon: "rectangle.split.1x2", checked: reader.continuousScroll) { setContinuous(true) },
-            PopMenuItem(tr("单页", "Single Page"), icon: "rectangle", checked: !reader.continuousScroll) { setContinuous(false) },
+            PopMenuItem(tr("连续滚动", "Continuous"), icon: "rectangle.split.1x2", checked: reader.continuousScroll) { reader.setContinuousScroll(true) },
+            PopMenuItem(tr("单页", "Single Page"), icon: "rectangle", checked: !reader.continuousScroll) { reader.setContinuousScroll(false) },
         ]
-    }
-
-    private func setContinuous(_ value: Bool) {
-        guard reader.continuousScroll != value else { return }
-        reader.continuousScroll = value
-        reader.pdf.setContinuous(value)
-    }
-
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 }
 
@@ -168,11 +156,11 @@ private struct SelectionBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            item(.explain, tr("解释", "Explain"), "sparkles")
-            item(.translate, tr("翻译", "Translate"), "character.bubble")
-            item(.example, tr("举例", "Examples"), "lightbulb")
+            item(.explain)
+            item(.translate)
+            item(.example)
             Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
-            item(.ask, tr("提问", "Ask"), "text.bubble")
+            item(.ask)
             if let onCancel {
                 Button(action: onCancel) {
                     Label(tr("取消", "Cancel"), systemImage: "xmark")
@@ -194,9 +182,9 @@ private struct SelectionBar: View {
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.border))
     }
 
-    private func item(_ value: SelectionAction, _ title: String, _ icon: String) -> some View {
+    private func item(_ value: SelectionAction) -> some View {
         Button { action(value) } label: {
-            Label(title, systemImage: icon)
+            Label(value.title, systemImage: value.symbol)
                 .labelStyle(.titleAndIcon)
                 .font(.system(size: 12.5))
         }
@@ -239,8 +227,7 @@ struct ReaderHeader: View {
                 zoomControls(reader)
                 divider
                 Button {
-                    reader.continuousScroll.toggle()
-                    reader.pdf.setContinuous(reader.continuousScroll)
+                    reader.setContinuousScroll(!reader.continuousScroll)
                 } label: {
                     Label(tr("显示方式", "Layout"), systemImage: reader.continuousScroll ? "rectangle.split.1x2" : "rectangle")
                         .contentTransition(.symbolEffect(.replace))

@@ -144,6 +144,7 @@ enum RecordingsPayload {
         return output
     }
 
+    /// 录音时间，总是 h:mm:ss（录音条和导出的文字共用）。整理时发给模型的用 `LectureOrganizer.clock`，不到一小时不带小时。
     static func clock(_ seconds: Double) -> String {
         let s = max(0, Int(seconds))
         return String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)

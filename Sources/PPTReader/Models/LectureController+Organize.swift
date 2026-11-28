@@ -151,7 +151,7 @@ extension LectureController {
         // 课件太长时缩短每页的字数，给转写留出地方（两步用同样的前缀，同一个模型时可以共用缓存）
         let config = settings.connection(for: .lectureSupplements)
         let maxOutput = settings.outputCap(config.providerID, config.model, limit: 8_192)
-        let deckBudget = budget(config, maxOutput: maxOutput) - 4_000
+        let deckBudget = settings.inputBudget(config, maxOutput: maxOutput, overhead: 1_500, floor: 8_000) - 4_000
         var pageLimit = 1_200
         while TokenEstimate.of(LectureOrganizer.coursewarePrefix(decks, pageLimit: pageLimit, english: english)) > deckBudget, pageLimit > 150 {
             pageLimit = pageLimit * 7 / 10
@@ -216,10 +216,8 @@ extension LectureController {
     private func complete(_ task: ModelTask, _ messages: [[String: Any]], limit: Int, cacheKey: String?,
                           deck: String) async throws -> LLMTask.Output {
         if let completion { return try await completion(task, messages) }
-        let config = settings.connection(for: task)
-        let quirks = settings.quirks(config.providerID, config.model)
-        let llm = try LLMTask(config: config, messages: messages, quirks: quirks,
-                              maxOutput: settings.outputCap(config.providerID, config.model, limit: limit), cacheKey: cacheKey)
+        let llm = try LLMTask(settings: settings, config: settings.connection(for: task), messages: messages,
+                              limit: limit, cacheKey: cacheKey)
         return try await llm.run(stats: stats, deck: deck, task: task)
     }
 
@@ -229,13 +227,6 @@ extension LectureController {
         } else {
             organizing[id] = .failed(error.localizedDescription)
         }
-    }
-
-    /// 这个模型一次请求能放多少 token 的输入（和路线图同样的算法）。
-    private func budget(_ config: ConnectionConfig, maxOutput: Int) -> Int {
-        let quirks = settings.quirks(config.providerID, config.model)
-        let window = Double(settings.contextWindow(config.providerID, config.model)) / (quirks.tokenScale ?? 1)
-        return max(8_000, Int(window * settings.contextBudgetPercent) - min(maxOutput, Int(window) / 4) - 1_500)
     }
 
     /// 统计里归到哪份课件。

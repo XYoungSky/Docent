@@ -144,8 +144,7 @@ struct SidebarView: View {
             .separator,
             PopMenuItem(tr("在访达中显示", "Show in Finder"), icon: "folder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) },
             PopMenuItem(tr("拷贝路径", "Copy Path"), icon: "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(node.url.path, forType: .string)
+                NSPasteboard.copy(node.url.path)
             },
         ]
         return items

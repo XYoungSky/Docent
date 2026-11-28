@@ -27,6 +27,20 @@ enum AppPaths {
         SHA256.hash(data: Data(string.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// 文件夹里（含子文件夹）所有文件的大小之和。
+    /// - Parameter allocated: 按实际占用的磁盘空间算。Whisper 模型这类大文件用它，和访达里显示的一致；
+    ///   其余按文件大小算。
+    static func size(of folder: URL, allocated: Bool = false) -> Int64 {
+        let key: URLResourceKey = allocated ? .totalFileAllocatedSizeKey : .fileSizeKey
+        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [key]) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in files {
+            let values = try? url.resourceValues(forKeys: [key])
+            total += Int64((allocated ? values?.totalFileAllocatedSize : values?.fileSize) ?? 0)
+        }
+        return total
+    }
+
     /// 由路径、修改时间和大小生成的指纹：文件变化后缓存自动失效。
     static func fingerprint(of url: URL) -> String {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])

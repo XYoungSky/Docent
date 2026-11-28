@@ -108,7 +108,7 @@ private struct TaskModelRow: View {
             items.append(.separator)
             items.append(.header(tr("指定服务商", "Choose a provider")))
             items += settings.providers.map { provider in
-                PopMenuItem(provider.name.isEmpty ? tr("未命名", "Untitled") : provider.name, checked: ref?.providerID == provider.id) {
+                PopMenuItem(provider.displayName, checked: ref?.providerID == provider.id) {
                     guard ref?.providerID != provider.id else { return }
                     // 先填上这个服务商正在用的模型，再按需要换成轻量的
                     let model = provider.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -118,7 +118,7 @@ private struct TaskModelRow: View {
             return items
         } label: {
             HStack(spacing: 5) {
-                Text(current.map { $0.name.isEmpty ? tr("未命名", "Untitled") : $0.name } ?? tr("跟随讲解与提问", "Follow Explain & ask"))
+                Text(current.map(\.displayName) ?? tr("跟随讲解与提问", "Follow Explain & ask"))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .bold))
@@ -274,7 +274,7 @@ private struct ProviderRow: View {
                     .foregroundStyle(active ? Theme.accent : (hovering ? Theme.text2 : Theme.text3))
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(provider.name.isEmpty ? tr("未命名", "Untitled") : provider.name)
+                    Text(provider.displayName)
                         .font(.system(size: 13, weight: active ? .medium : .regular))
                         .foregroundStyle(Theme.text)
                     Text(detail)

@@ -147,9 +147,7 @@ enum RoadmapBuilder {
     /// 读出模型输出里的大纲。容忍代码块标记、前后的说明文字、顶层直接是数组、页码写成一个数或字符串；
     /// 页码限制在课件范围内，父节点的范围至少覆盖子节点，最多三层。读不出任何节点时返回 nil。
     static func parse(_ output: String, pageCount: Int) -> [OutlineNode]? {
-        guard let start = output.firstIndex(where: { $0 == "{" || $0 == "[" }),
-              let end = output.lastIndex(where: { $0 == "}" || $0 == "]" }), start < end,
-              let json = try? JSONSerialization.jsonObject(with: Data(output[start...end].utf8)) else { return nil }
+        guard let json = LLMTask.json(in: output) else { return nil }
         let list = ((json as? [String: Any])?["outline"] as? [Any]) ?? (json as? [Any])
         guard let list else { return nil }
         let result = nodes(list, depth: 1, pageCount: pageCount)
@@ -202,15 +200,12 @@ enum RoadmapBuilder {
         let pages = pages(text)
         guard text.pages.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw Failure.noText }
         let config = settings.connection(for: .roadmap)
-        let quirks = settings.quirks(config.providerID, config.model)
         let maxOutput = settings.outputCap(config.providerID, config.model, limit: Self.maxOutput)
-        // 估算偏低的模型按校准系数缩小预算；输出也占上下文窗口
-        let window = Double(settings.contextWindow(config.providerID, config.model)) / (quirks.tokenScale ?? 1)
-        let budget = max(4_000, Int(window * settings.contextBudgetPercent) - min(maxOutput, Int(window) / 4) - promptOverhead)
+        let budget = settings.inputBudget(config, maxOutput: maxOutput, overhead: promptOverhead, floor: 4_000)
         let parts = chunks(pages, budget: budget)
 
         func run(_ messages: [[String: Any]]) async throws -> [OutlineNode] {
-            let task = try LLMTask(config: config, messages: messages, quirks: quirks, maxOutput: maxOutput, cacheKey: nil)
+            let task = try LLMTask(settings: settings, config: config, messages: messages, limit: Self.maxOutput, cacheKey: nil)
             let output = try await task.run(stats: stats, deck: deck, task: .roadmap)
             guard let outline = parse(output.text, pageCount: pageCount) else { throw Failure.unreadable(truncated: output.truncated) }
             return outline

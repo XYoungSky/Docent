@@ -127,11 +127,7 @@ struct AppCommands: Commands {
             Divider()
             Toggle(tr("连续滚动", "Continuous Scrolling"), isOn: Binding(
                 get: { reader?.continuousScroll ?? false },
-                set: { value in
-                    guard let reader else { return }
-                    reader.continuousScroll = value
-                    reader.pdf.setContinuous(value)
-                }))
+                set: { reader?.setContinuousScroll($0) }))
                 .keyboardShortcut(key(.toggleLayout))
                 .disabled(reader == nil)
         }

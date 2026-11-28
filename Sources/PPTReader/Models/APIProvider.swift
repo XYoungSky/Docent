@@ -76,6 +76,9 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
     /// 只用满足隐私要求的上游（只对 OpenRouter 生效）。
     var privacy: ProviderPrivacy
 
+    /// 界面上显示的名字；没起名时显示“未命名”。
+    var displayName: String { name.isEmpty ? tr("未命名", "Untitled") : name }
+
     init(id: UUID = UUID(), name: String, baseURL: String, model: String = "", kind: ProviderPreset? = nil, keyAccount: String? = nil) {
         self.id = id
         self.name = name

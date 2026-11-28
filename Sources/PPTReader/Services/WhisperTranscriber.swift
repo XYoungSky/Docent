@@ -51,12 +51,7 @@ final class WhisperModel {
 
     /// 占用的空间（字节）。
     nonisolated static func size() -> Int64 {
-        guard let files = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
-        var total: Int64 = 0
-        for case let url as URL in files {
-            total += Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
-        }
-        return total
+        AppPaths.size(of: base, allocated: true)
     }
 
     func download() {

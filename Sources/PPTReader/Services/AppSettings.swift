@@ -37,7 +37,8 @@ struct ConnectionConfig: Sendable {
 @MainActor
 @Observable
 final class AppSettings {
-    static let defaultBaseURL = "https://api.deepseek.com"
+    /// 第一次启动、旧版本没存地址时用 DeepSeek 的地址。
+    static let defaultBaseURL = ProviderPreset.deepSeek.baseURL
     /// 最多保存的服务商数量。
     static let maxProviders = 5
 
@@ -258,7 +259,7 @@ final class AppSettings {
         // 用着这个服务商的任务改回跟随，并在设置里提示
         for (task, ref) in taskModels where ref.providerID == id {
             taskModels[task] = nil
-            taskFallbacks[task] = removed.name.isEmpty ? tr("未命名", "Untitled") : removed.name
+            taskFallbacks[task] = removed.displayName
         }
     }
 
@@ -410,6 +411,14 @@ final class AppSettings {
 
     func contextTokenBudget(_ providerID: UUID, _ model: String) -> Int {
         Int(Double(contextWindow(providerID, model)) * contextBudgetPercent)
+    }
+
+    /// 一次性调用（路线图大纲、录音整理）一次请求能放多少 token 的输入：上下文窗口 × 设置的比例，
+    /// 扣掉留给输出的部分（最多窗口的四分之一）和提示本身的开销，不低于 `floor`。
+    /// 估算偏低的模型按校准系数缩小，让实际用量仍落在设置的比例内。
+    func inputBudget(_ config: ConnectionConfig, maxOutput: Int, overhead: Int, floor: Int) -> Int {
+        let window = Double(contextWindow(config.providerID, config.model)) / (quirks(config.providerID, config.model).tokenScale ?? 1)
+        return max(floor, Int(window * contextBudgetPercent) - min(maxOutput, Int(window) / 4) - overhead)
     }
 
     /// “讲解与提问”的连接：正在使用的服务商和 AI 面板里选的模型。

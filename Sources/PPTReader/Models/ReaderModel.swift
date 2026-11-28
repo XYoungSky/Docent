@@ -63,6 +63,13 @@ final class ReaderModel {
         regionBarVisible = true
     }
 
+    /// 切换连续滚动 / 单页，PDF 视图跟着换（菜单、工具栏、显示方式菜单共用）。
+    func setContinuousScroll(_ value: Bool) {
+        guard continuousScroll != value else { return }
+        continuousScroll = value
+        pdf.setContinuous(value)
+    }
+
     func clearRegion() {
         region = nil
         regionText = ""
