@@ -43,6 +43,8 @@ struct ReaderHeader: View {
                 .buttonStyle(IconButtonStyle())
                 .help((reader.continuousScroll ? tr("连续滚动", "Continuous") : tr("单页", "Single page")) + ShortcutStore.shared.hint(.toggleLayout))
 
+                markupButton(reader.markup)
+
                 if LectureController.isSupported {
                     RecordButton()
                 }
@@ -188,6 +190,24 @@ struct ReaderHeader: View {
                 .buttonStyle(IconButtonStyle(size: 26))
                 .help(tr("放大", "Zoom in") + ShortcutStore.shared.hint(.zoomIn))
         }
+    }
+
+    /// 批注工具条的开关。PDF 课件有改动还没写进原文件时，右上角有个小点。
+    private func markupButton(_ markup: MarkupController) -> some View {
+        Button {
+            withAnimation(Motion.content) { markup.toolbarVisible.toggle() }
+        } label: {
+            Label(tr("批注", "Markup"), systemImage: "highlighter")
+        }
+        .buttonStyle(IconButtonStyle(isOn: markup.toolbarVisible))
+        .overlay(alignment: .topTrailing) {
+            if markup.canOverwrite && markup.hasUnsavedChanges {
+                Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: -5, y: 5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .help((markup.toolbarVisible ? tr("隐藏批注工具条", "Hide markup toolbar") : tr("批注：高亮、注释、便签、画笔", "Markup: highlight, comment, note, pen"))
+              + ShortcutStore.shared.hint(.toggleMarkup))
     }
 
     private func jump(_ reader: ReaderModel) {

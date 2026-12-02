@@ -7,13 +7,14 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case openFolder, refreshFiles
     case toggleSidebar, toggleChat, statistics, roadmap
     case previousPage, nextPage, zoomIn, zoomOut, fitToWindow, toggleLayout
+    case toggleMarkup, highlight
     case explainPage, askQuestion, summarize, conceptMap, quiz, toggleAutoExplain, toggleThinking, stop
     case record, recordings
 
     var id: String { rawValue }
 
     enum Group: CaseIterable, Identifiable {
-        case file, view, reading, tutor, recording
+        case file, view, reading, markup, tutor, recording
 
         var id: Self { self }
 
@@ -22,6 +23,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
             case .file: tr("文件", "File")
             case .view: tr("显示", "View")
             case .reading: tr("阅读", "Reading")
+            case .markup: tr("批注", "Markup")
             case .tutor: tr("讲解", "Tutor")
             case .recording: tr("课堂录音", "Lectures")
             }
@@ -33,6 +35,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .openFolder, .refreshFiles: .file
         case .toggleSidebar, .toggleChat, .statistics, .roadmap: .view
         case .previousPage, .nextPage, .zoomIn, .zoomOut, .fitToWindow, .toggleLayout: .reading
+        case .toggleMarkup, .highlight: .markup
         case .explainPage, .askQuestion, .summarize, .conceptMap, .quiz, .toggleAutoExplain, .toggleThinking, .stop: .tutor
         case .record, .recordings: .recording
         }
@@ -52,6 +55,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .zoomOut: tr("缩小", "Zoom out")
         case .fitToWindow: tr("适合窗口", "Fit to window")
         case .toggleLayout: tr("切换连续滚动 / 单页", "Continuous / single page")
+        case .toggleMarkup: tr("显示 / 隐藏批注工具条", "Show / hide markup toolbar")
+        case .highlight: tr("高亮选中的文字", "Highlight selected text")
         case .explainPage: tr("讲解本页", "Explain page")
         case .askQuestion: tr("提问", "Ask a question")
         case .summarize: QuickAction.summary.title
@@ -80,6 +85,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .zoomIn: KeyCombo("=", [.command])
         case .zoomOut: KeyCombo("-", [.command])
         case .fitToWindow: KeyCombo("0", [.command])
+        case .toggleMarkup: KeyCombo("a", [.shift, .command])
+        case .highlight: KeyCombo("h", [.control, .command])
         case .explainPage: KeyCombo("e", [.command])
         case .askQuestion: KeyCombo("l", [.command])
         case .stop: KeyCombo(".", [.command])
@@ -251,6 +258,9 @@ final class ShortcutStore {
         KeyCombo("f", [.control, .command]), KeyCombo("`", [.command]), KeyCombo("tab", [.command]),
         KeyCombo("space", [.command]), KeyCombo("space", [.control]), KeyCombo("space", [.control, .command]),
         KeyCombo("escape", [.option, .command]), KeyCombo("/", [.shift, .command]),
+        // 固定的：保存批注（⌘S）、另存为（⌥⇧⌘S，⇧⌘S 已经是学习统计）、查找
+        KeyCombo("s", [.command]), KeyCombo("s", [.option, .shift, .command]),
+        KeyCombo("f", [.command]), KeyCombo("g", [.command]), KeyCombo("g", [.shift, .command]),
     ]
 
     private init() {

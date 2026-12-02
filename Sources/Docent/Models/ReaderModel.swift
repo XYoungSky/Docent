@@ -40,6 +40,8 @@ final class ReaderModel {
     var scale: Double = 1
 
     @ObservationIgnored let pdf = PDFController()
+    /// 课件上的批注（高亮、注释、便签、文字框、画笔）。
+    let markup: MarkupController
     @ObservationIgnored var onPageChange: ((Int) -> Void)?
     @ObservationIgnored private var extraction: Task<Void, Never>?
     @ObservationIgnored private let renderer: PageRenderer
@@ -53,6 +55,7 @@ final class ReaderModel {
         currentPage = min(max(initialPage, 1), max(document.pageCount, 1))
         continuousScroll = kind != .slides
         renderer = PageRenderer(url: pdfURL)
+        markup = MarkupController(document: document, deck: sourceURL, pdfURL: pdfURL, canOverwrite: kind == .pdf)
     }
 
     var title: String { sourceURL.deletingPathExtension().lastPathComponent }
@@ -114,6 +117,7 @@ final class ReaderModel {
 
     func close() {
         extraction?.cancel()
+        markup.close()
     }
 
     /// 某一页的截图（JPEG，页码从 1 开始），供支持图像输入的模型使用。在后台渲染，不卡界面。

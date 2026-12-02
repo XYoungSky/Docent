@@ -106,6 +106,18 @@ struct AppCommands: Commands {
                 .disabled(model.library.rootURL == nil)
         }
 
+        CommandGroup(replacing: .saveItem) {
+            let markup = reader?.markup
+            Button(tr("保存批注到原文件", "Save Markup to Original File")) { model.saveMarkup() }
+                .keyboardShortcut("s")
+                .disabled(markup.map { !$0.canOverwrite || !$0.hasUnsavedChanges || $0.isSaving } ?? true)
+            Button(tr("另存为带批注的 PDF…", "Save Copy with Markup…")) { model.saveMarkupAs() }
+                .keyboardShortcut("s", modifiers: [.option, .shift, .command])
+                .disabled(markup == nil || markup?.isSaving == true)
+            Button(tr("恢复原文件…", "Restore Original File…")) { model.restoreOriginal() }
+                .disabled(markup?.hasBackup != true)
+        }
+
         CommandMenu(tr("阅读", "Read")) {
             Button(tr("上一页", "Previous Page")) { reader?.pdf.previous() }
                 .keyboardShortcut(key(.previousPage))
@@ -129,6 +141,15 @@ struct AppCommands: Commands {
                 set: { reader?.setContinuousScroll($0) }))
                 .keyboardShortcut(key(.toggleLayout))
                 .disabled(reader == nil)
+            Divider()
+            Toggle(tr("批注工具条", "Markup Toolbar"), isOn: Binding(
+                get: { reader?.markup.toolbarVisible ?? false },
+                set: { value in withAnimation(Motion.content) { reader?.markup.toolbarVisible = value } }))
+                .keyboardShortcut(key(.toggleMarkup))
+                .disabled(reader == nil)
+            Button(tr("高亮选中的文字", "Highlight Selected Text")) { reader?.markup.markSelection(.highlight) }
+                .keyboardShortcut(key(.highlight))
+                .disabled(reader == nil || reader?.selection.isEmpty != false)
         }
 
         CommandMenu(tr("录音", "Record")) {

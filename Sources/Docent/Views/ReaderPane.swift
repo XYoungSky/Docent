@@ -6,10 +6,20 @@ struct ReaderPane: View {
     let reader: ReaderModel
 
     var body: some View {
-        PDFReaderView(reader: reader, dragSelectsRegion: model.settings.dragSelectsRegion, contextItems: contextItems)
+        PDFReaderView(reader: reader, dragSelectsRegion: model.settings.dragSelectsRegion,
+                      contextItems: contextItems, markupItems: markupItems)
             .overlay { regionBox }
             .overlay { selectionBar }
             .overlay { regionBar }
+            .overlay { MarkupOverlay(reader: reader) }
+            .overlay(alignment: .top) {
+                if reader.markup.toolbarVisible {
+                    MarkupToolbar(markup: reader.markup)
+                        .padding(.top, 10)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .animation(Motion.content, value: reader.markup.toolbarVisible)
             .overlay(alignment: .bottom) {
                 if let progress = reader.ocrProgress {
                     HStack(spacing: 8) {
@@ -36,9 +46,10 @@ struct ReaderPane: View {
 
     private var selectionBar: some View {
         GeometryReader { geometry in
-            if reader.selectionBarVisible, let rect = reader.selectionRect, !reader.selection.isEmpty {
-                FloatingBar(rect: rect, container: geometry.size, width: 320) {
-                    SelectionBar { action in run(action, text: reader.selection) }
+            // 高亮、下划线、删除线工具下，拖选的文字松开就标上，不弹这个工具条
+            if reader.selectionBarVisible, let rect = reader.selectionRect, !reader.selection.isEmpty, reader.markup.tool == .select {
+                FloatingBar(rect: rect, container: geometry.size, width: 420) {
+                    SelectionBar(onMark: { mark($0) }, highlightColor: highlightColor) { action in run(action, text: reader.selection) }
                 }
             }
         }
@@ -86,6 +97,17 @@ struct ReaderPane: View {
         }
     }
 
+    private var highlightColor: Color {
+        let hex = reader.markup.color(for: .highlight).hex(for: .highlight)
+        return Color(nsColor: NSColor(markupHex: hex) ?? .systemYellow)
+    }
+
+    /// 给选中的文字加高亮、下划线或删除线。
+    private func mark(_ kind: Markup.Kind) {
+        reader.selectionBarVisible = false
+        reader.markup.markSelection(kind)
+    }
+
     private func run(_ action: SelectionAction, text: String) {
         reader.selectionBarVisible = false
         if action == .ask {
@@ -103,6 +125,10 @@ struct ReaderPane: View {
             // 「提问」之后还要输入问题，菜单里按惯例带省略号
             return SelectionAction.allCases.map { action in
                 PopMenuItem(action == .ask ? action.title + "…" : action.title, icon: action.symbol) { run(action, text: text) }
+            } + [.separator] + [Markup.Kind.highlight, .underline, .strikeOut].map { kind in
+                PopMenuItem(kind.title, icon: kind.symbol, shortcut: kind == .highlight ? ShortcutStore.shared.label(for: .highlight) : nil) {
+                    mark(kind)
+                }
             } + [
                 .separator,
                 PopMenuItem(tr("拷贝", "Copy"), icon: "doc.on.doc", shortcut: "⌘C") { NSPasteboard.copy(text) },
@@ -123,12 +149,52 @@ struct ReaderPane: View {
             .separator,
             PopMenuItem(tr("连续滚动", "Continuous"), icon: "rectangle.split.1x2", checked: reader.continuousScroll) { reader.setContinuousScroll(true) },
             PopMenuItem(tr("单页", "Single Page"), icon: "rectangle", checked: !reader.continuousScroll) { reader.setContinuousScroll(false) },
+            .separator,
+            PopMenuItem(reader.markup.toolbarVisible ? tr("隐藏批注工具条", "Hide Markup Toolbar") : tr("显示批注工具条", "Show Markup Toolbar"),
+                        icon: "highlighter", shortcut: ShortcutStore.shared.label(for: .toggleMarkup)) {
+                withAnimation(Motion.content) { reader.markup.toolbarVisible.toggle() }
+            },
         ]
+    }
+
+    /// 右键点在批注上：编辑、讲解、换颜色、删除。
+    private func markupItems(_ id: String) -> [PopMenuItem] {
+        let markup = reader.markup
+        guard let item = markup.item(id) else { return [] }
+        var items: [PopMenuItem] = []
+        switch item.kind {
+        case .highlight, .underline, .strikeOut:
+            items.append(PopMenuItem(item.hasText ? tr("编辑注释…", "Edit Comment…") : tr("添加注释…", "Add Comment…"), icon: "text.bubble") {
+                markup.beginEditing(id)
+            })
+            let text = markup.text(of: id)
+            items.append(PopMenuItem(SelectionAction.explain.title, icon: SelectionAction.explain.symbol,
+                                     enabled: !text.isEmpty && !model.chat.isStreaming) {
+                markup.select(nil)
+                model.chat.perform(.selection(.explain, text))
+            })
+            items.append(PopMenuItem(tr("拷贝文字", "Copy Text"), icon: "doc.on.doc", enabled: !text.isEmpty) { NSPasteboard.copy(text) })
+        case .note:
+            items.append(PopMenuItem(tr("编辑便签…", "Edit Note…"), icon: "note.text") { markup.beginEditing(id) })
+        case .text:
+            items.append(PopMenuItem(tr("编辑文字…", "Edit Text…"), icon: "pencil") { markup.beginEditing(id) })
+        case .ink:
+            break
+        }
+        items.append(.separator)
+        items.append(.header(tr("颜色", "Color")))
+        let current = MarkupColor.matching(item.color, for: item.kind)
+        for color in MarkupColor.palette(for: item.kind) {
+            items.append(PopMenuItem(color.title, checked: color == current) { markup.recolor(id, color) })
+        }
+        items.append(.separator)
+        items.append(PopMenuItem(tr("删除\(item.kind.title)", "Delete \(item.kind.title)"), icon: "trash", shortcut: "⌫", destructive: true) { markup.delete(id) })
+        return items
     }
 }
 
 /// 把浮动工具条摆在目标上方（放不下时放在下方），并且不超出阅读区。
-private struct FloatingBar<Content: View>: View {
+struct FloatingBar<Content: View>: View {
     let rect: CGRect
     let container: CGSize
     /// 工具条按内容自适应宽度，这里的宽度只用于贴边时的位置估算。
@@ -152,6 +218,9 @@ private struct FloatingBar<Content: View>: View {
 private struct SelectionBar: View {
     /// 框选时显示“取消”。
     var onCancel: (() -> Void)?
+    /// 选中文字时显示高亮、下划线、删除线（框选时没有）。
+    var onMark: ((Markup.Kind) -> Void)?
+    var highlightColor: Color = .yellow
     let action: (SelectionAction) -> Void
 
     var body: some View {
@@ -161,6 +230,12 @@ private struct SelectionBar: View {
             item(.example)
             Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
             item(.ask)
+            if let onMark {
+                Rectangle().fill(Theme.border).frame(width: 1, height: 16).padding(.horizontal, 2)
+                markButton(.highlight, tint: highlightColor, onMark)
+                markButton(.underline, tint: nil, onMark)
+                markButton(.strikeOut, tint: nil, onMark)
+            }
             if let onCancel {
                 Button(action: onCancel) {
                     Label(tr("取消", "Cancel"), systemImage: "xmark")
@@ -180,6 +255,27 @@ private struct SelectionBar: View {
                 .shadow(color: .black.opacity(0.05), radius: 1.5, y: 1)
         )
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.border))
+    }
+
+    private func markButton(_ kind: Markup.Kind, tint: Color?, _ mark: @escaping (Markup.Kind) -> Void) -> some View {
+        Button { mark(kind) } label: {
+            Label {
+                Text(kind.title)
+            } icon: {
+                // 高亮的图标右下角带一个当前颜色的小圆点
+                Image(systemName: kind.symbol)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let tint {
+                            Circle().fill(tint)
+                                .overlay(Circle().strokeBorder(.black.opacity(0.15)))
+                                .frame(width: 6, height: 6)
+                                .offset(x: 3, y: 2)
+                        }
+                    }
+            }
+        }
+        .buttonStyle(IconButtonStyle())
+        .help(kind.title + (kind == .highlight ? ShortcutStore.shared.hint(.highlight) : ""))
     }
 
     private func item(_ value: SelectionAction) -> some View {

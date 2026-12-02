@@ -6,6 +6,7 @@ struct DataSettings: View {
     @ViewState private var cacheSize = ""
     @ViewState private var cleared = false
     @ViewState private var statsCleared = false
+    @ViewState private var backupInfo = ""
 
     var body: some View {
         SettingsCard {
@@ -21,6 +22,11 @@ struct DataSettings: View {
                         .buttonStyle(OutlineButtonStyle())
                         .disabled(model.stats.log.isEmpty)
                 }
+            }
+            // 第一次把批注写回原文件之前的备份。不提供清除：删了就没法恢复原文件，要删请在访达里删
+            SettingsRow(title: tr("原文件备份", "Original file backups"), detail: backupInfo) {
+                Button(tr("在访达中显示", "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.originals]) }
+                    .buttonStyle(OutlineButtonStyle())
             }
             SettingsRow(title: tr("转换与文字缓存", "Cache"), detail: cleared ? tr("已清除", "Cleared") : cacheSize, divider: false) {
                 Button(tr("清除", "Clear")) {
@@ -51,5 +57,8 @@ struct DataSettings: View {
     private func refreshSize() {
         let bytes = AppPaths.size(of: AppPaths.convertedPDFs) + AppPaths.size(of: AppPaths.extractedText)
         cacheSize = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let backups = OriginalBackups.shared.usage()
+        backupInfo = backups.count == 0 ? tr("还没有", "None yet")
+            : tr("\(backups.count) 份，", "\(backups.count), ") + ByteCountFormatter.string(fromByteCount: backups.bytes, countStyle: .file)
     }
 }

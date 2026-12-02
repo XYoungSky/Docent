@@ -13,6 +13,7 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 - Press ⌘E to explain the current page. Select text, or Shift-drag a box around a figure or formula, to have it explained, translated or illustrated with examples. Or just ask (⌘L).
 - Formulas, code, tables and diagrams render properly in answers; diagrams open in a zoomable preview and can be saved as images.
 - Have each page explained as you turn to it, and set how long answers are and how many diagrams and worked examples they include.
+- **Markup**: highlight, underline and strike through text, add comments to them, and add notes, text boxes and pen drawings. Save it back into the original PDF (the original is backed up first) or as a copy.
 
 **While revising**
 
@@ -29,7 +30,7 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 ## Getting started
 
 1. Download `Docent-vX.Y-macOS-arm64.zip` from the [latest release](https://github.com/XYoungSky/Docent/releases/latest), unzip it and move `Docent.app` to Applications. The app isn't notarized by Apple; if the first launch is blocked, click "Open Anyway" in System Settings → Privacy & Security.
-2. Press ⌘O to open a course folder. Course folders are read-only; Docent never changes anything in them.
+2. Press ⌘O to open a course folder. Docent only reads course folders and doesn't change the files in them; the one exception is when you save markup back into a PDF (the original is backed up first).
 3. In Settings → Model, add a provider, enter your API key, click **Test connection** and choose a model.
 4. Open a deck and press ⌘E.
 
@@ -50,6 +51,22 @@ Any OpenAI-compatible API works. **Add Provider** offers these templates; keep u
 - **A model per task**: a strong model for explanations, a cheap one for chores like condensing the study record or finding related decks. Set them in Settings → Model → Models by task; anything you don't set follows the explanation model.
 - **Saves tokens**: requests are laid out for the provider's cache, so on follow-up questions the deck is mostly billed at the cache price. The ring at the top of the AI panel shows how much context was used and how much hit the cache.
 - **Adapts by itself**: when a model doesn't take images, has a shorter context than expected or rejects a parameter, Docent remembers and adjusts; rate limits and temporary errors are retried.
+
+## Markup
+
+Click the highlighter button in the toolbar (⇧⌘A) to open the markup toolbar:
+
+- **Highlight, underline, strikethrough**: pick the tool and drag over text; it's marked when you let go. You don't need the toolbar for these: select text and use the floating bar or the right-click menu, or press ⌃⌘H to highlight.
+- **Comment**: click a mark and choose **Comment** in the bar that appears. Marks with a comment show a small bubble at the end; hover over it to read the comment.
+- **Note, text box**: click the page to add one and start typing.
+- **Pen**: drag on the page to draw.
+
+Click a mark to change its color or delete it; notes, text boxes and drawings can be dragged around; clicking a highlight also lets the AI explain the highlighted passage. ⌘Z undoes, ⇧⌘Z redoes.
+
+Markup is saved in Docent as you go, so nothing is lost when you quit, and it follows a deck that's renamed or moved. To put it into a file, use the save button on the toolbar or the File menu:
+
+- **Save to Original File** (⌘S): writes the markup into the original PDF, so Preview and other apps show it too. Docent asks before the first save and backs up the original in its data folder; **Restore Original File** brings it back. A dot on the highlighter button means some changes aren't in the original file yet.
+- **Save As** (⌥⇧⌘S): saves a copy with the markup and leaves the original alone; if the deck has lecture notes, you can include them. This is the only option for PowerPoint and Word decks.
 
 ## Lecture recording
 
@@ -85,17 +102,21 @@ All can be changed in Settings → Shortcuts.
 | Study roadmap | ⇧⌘M | Show / hide sidebar | ⌃⌘S |
 | Statistics | ⇧⌘S | Show / hide AI panel | ⌥⌘0 |
 | Start / stop recording | ⇧⌘R | Lectures window | ⌥⌘R |
+| Markup toolbar | ⇧⌘A | Highlight selected text | ⌃⌘H |
+| Save markup to original file | ⌘S | Save copy with markup | ⌥⇧⌘S |
+
+The save shortcuts can't be changed.
 
 ## Privacy and data
 
-- Course folders are read-only. Docent keeps its data in `~/Library/Application Support/Docent` (chats, statistics, roadmaps, recordings) and `~/Library/Caches/Docent` (conversion and text cache); API keys are in the macOS Keychain.
+- Course folders are read-only; Docent only writes to a PDF when you save markup back into it, and backs up the original in `~/Library/Application Support/Docent/Originals` before the first save. Docent keeps its data in `~/Library/Application Support/Docent` (chats, statistics, roadmaps, recordings, markup) and `~/Library/Caches/Docent` (conversion and text cache); API keys are in the macOS Keychain.
 - When you ask, your provider receives the deck's text, the current page number and screenshot, your selection and recent messages.
 - Recordings and transcripts stay on your Mac. Only **Organize with AI** sends the transcript and the text of the decks you check to a model.
 - Statistics never leave your Mac; clear them in Settings → Data. Delete recordings in the Lectures window.
 
 ## FAQ
 
-**I renamed a deck or moved the course folder. Are my chats gone?** No. From 2.1, chats, statistics, course notes and lecture notes on the slides follow a deck when it or its folder is renamed or moved.
+**I renamed a deck or moved the course folder. Are my chats gone?** No. From 2.1, chats, statistics, course notes, markup and lecture notes on the slides follow a deck when it or its folder is renamed or moved.
 
 **Will macOS ask for Keychain access after every upgrade?** No. Releases are signed with a fixed certificate, so Keychain and microphone permissions survive upgrades. If you build from source, see signing below.
 

@@ -78,7 +78,7 @@ final class AppModel {
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.title = tr("选择课程文件夹", "Choose a course folder")
-        panel.message = tr("仅读取，不修改任何文件", "Read-only; no files are modified")
+        panel.message = tr("只读取；只有你保存批注时才会写回原 PDF", "Read-only, except when you save markup back into a PDF")
         panel.prompt = tr("打开", "Open")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -196,22 +196,6 @@ final class AppModel {
             return
         }
         LectureAnnotations.apply(LectureAnnotations.items(for: reader.sourceURL, store: .shared), to: reader.document)
-    }
-
-    /// 导出一份带录音批注的 PDF（原文件不变）。
-    func exportAnnotatedPDF() {
-        guard let reader else { return }
-        let items = LectureAnnotations.items(for: reader.sourceURL, store: .shared)
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = reader.title + tr("（带录音批注）", " (with lecture notes)") + ".pdf"
-        panel.allowedContentTypes = [.pdf]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try LectureAnnotations.exportCopy(of: reader.pdfURL, items: items, to: url)
-        } catch {
-            let alert = NSAlert(error: error)
-            alert.runModal()
-        }
     }
 
     func openInDefaultApp() {
