@@ -119,6 +119,17 @@ struct AppCommands: Commands {
         }
 
         CommandMenu(tr("阅读", "Read")) {
+            // 查找的快捷键固定（系统惯例），不在快捷键设置里
+            Button(tr("查找…", "Find…")) { reader?.finder.show(prefill: reader?.selection) }
+                .keyboardShortcut("f")
+                .disabled(reader == nil)
+            Button(tr("查找下一个", "Find Next")) { reader?.finder.next() }
+                .keyboardShortcut("g")
+                .disabled(reader?.finder.query.isEmpty != false)
+            Button(tr("查找上一个", "Find Previous")) { reader?.finder.previous() }
+                .keyboardShortcut("g", modifiers: [.shift, .command])
+                .disabled(reader?.finder.query.isEmpty != false)
+            Divider()
             Button(tr("上一页", "Previous Page")) { reader?.pdf.previous() }
                 .keyboardShortcut(key(.previousPage))
                 .disabled(reader == nil)

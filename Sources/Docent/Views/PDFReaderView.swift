@@ -26,6 +26,8 @@ struct PDFReaderView: NSViewRepresentable {
         view.dragSelectsRegion = dragSelectsRegion
         view.markup = reader.markup
         reader.markup.view = view
+        reader.finder.view = view
+        view.finder = reader.finder
         reader.pdf.view = view
 
         if reader.currentPage > 1 {
@@ -214,6 +216,8 @@ final class ReaderPDFView: PDFView {
     var onRegionFinished: ((PDFPage, CGRect?) -> Void)?
     /// Esc。
     var onCancel: (() -> Void)?
+    /// Esc 没有别的可取消时关掉搜索条。
+    weak var finder: DocumentFinder?
     /// 恢复上次阅读位置：等视图有了实际尺寸再跳转，否则自动缩放会把位置重置回第一页。
     var pendingPage: PDFPage?
     weak var markup: MarkupController?
@@ -490,7 +494,8 @@ final class ReaderPDFView: PDFView {
     override func cancelOperation(_ sender: Any?) {
         let hadSelection = currentSelection != nil
         onCancel?()
-        if !hadSelection { _ = markup?.handleEscape() }
+        guard !hadSelection, markup?.handleEscape() != true else { return }
+        if let finder, finder.isVisible { finder.close() }
     }
 
     override func rightMouseDown(with event: NSEvent) {

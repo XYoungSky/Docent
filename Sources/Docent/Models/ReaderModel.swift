@@ -42,6 +42,8 @@ final class ReaderModel {
     @ObservationIgnored let pdf = PDFController()
     /// 课件上的批注（高亮、注释、便签、文字框、画笔）。
     let markup: MarkupController
+    /// 文档内搜索（⌘F）。
+    let finder: DocumentFinder
     @ObservationIgnored var onPageChange: ((Int) -> Void)?
     @ObservationIgnored private var extraction: Task<Void, Never>?
     @ObservationIgnored private let renderer: PageRenderer
@@ -56,6 +58,10 @@ final class ReaderModel {
         continuousScroll = kind != .slides
         renderer = PageRenderer(url: pdfURL)
         markup = MarkupController(document: document, deck: sourceURL, pdfURL: pdfURL, canOverwrite: kind == .pdf)
+        finder = DocumentFinder(pdfURL: pdfURL)
+        finder.pdf = pdf
+        finder.documentText = { [weak self] in self?.text }
+        finder.currentPage = { [weak self] in self?.currentPage ?? 1 }
     }
 
     var title: String { sourceURL.deletingPathExtension().lastPathComponent }
@@ -118,6 +124,7 @@ final class ReaderModel {
     func close() {
         extraction?.cancel()
         markup.close()
+        finder.cancel()
     }
 
     /// 某一页的截图（JPEG，页码从 1 开始），供支持图像输入的模型使用。在后台渲染，不卡界面。
@@ -205,7 +212,24 @@ final class PDFController {
 
     func go(to page: Int) {
         guard let view, let target = view.document?.page(at: page - 1) else { return }
-        navigate(view, to: target)
+        navigate(view) { view.go(to: target) }
+    }
+
+    /// 滚到一段文字（搜索结果），四周留些空，已经看得到时不动。
+    func reveal(_ selection: PDFSelection) {
+        guard let view, let page = selection.pages.first else { return }
+        let bounds = selection.bounds(for: page)
+        // 同一屏里的下一个结果不用滚，免得每按一次画面都跳
+        let continuous = view.displayMode == .singlePageContinuous || view.displayMode == .twoUpContinuous
+        if continuous || view.currentPage == page,
+           view.bounds.insetBy(dx: 0, dy: 12).contains(view.convert(bounds, from: page)) { return }
+        navigate(view) { view.go(to: bounds.insetBy(dx: -40, dy: -80), on: page) }
+    }
+
+    /// 跳到目录里的位置。
+    func go(to destination: PDFDestination) {
+        guard let view else { return }
+        navigate(view) { view.go(to: destination) }
     }
 
     func next() { step(1) }
@@ -228,18 +252,19 @@ final class PDFController {
     private func step(_ delta: Int) {
         guard let view, let document = view.document, let current = view.currentPage,
               let target = document.page(at: document.index(for: current) + delta) else { return }
-        navigate(view, to: target)
+        navigate(view) { view.go(to: target) }
     }
 
-    /// 连续滚动时平滑滚到目标页，单页模式下淡入淡出切换。
-    private func navigate(_ view: PDFView, to page: PDFPage) {
+    /// 连续滚动时平滑滚到目标位置，单页模式下淡入淡出切换。`jump` 让 PDFView 直接跳过去。
+    private func navigate(_ view: PDFView, jump: () -> Void) {
         let continuous = view.displayMode == .singlePageContinuous || view.displayMode == .twoUpContinuous
         guard !Motion.reduced, continuous, let scrollView = view.documentView?.enclosingScrollView else {
-            crossfade(view, duration: 0.18)
-            view.go(to: page)
+            let page = view.currentPage
+            jump()
+            if view.currentPage != page { crossfade(view, duration: 0.18) }
             return
         }
-        smoothScroll(view, scrollView, to: page)
+        smoothScroll(view, scrollView, jump: jump)
     }
 
     private func crossfade(_ view: PDFView, duration: CFTimeInterval) {
@@ -254,10 +279,10 @@ final class PDFController {
     /// 先让 PDFView 自己跳到目标页：当前页立即更新（发出换页通知），也得到和直接跳转完全一样的位置；
     /// 再在同一帧里回到原处、用动画滚过去。只用动画改滚动位置时，PDFView 不会更新当前页，
     /// 路线图、AI 面板和上一页 / 下一页都会以为还停在原来那页。距离太远（超过几屏）时直接跳，加淡入淡出。
-    private func smoothScroll(_ view: PDFView, _ scrollView: NSScrollView, to page: PDFPage) {
+    private func smoothScroll(_ view: PDFView, _ scrollView: NSScrollView, jump: () -> Void) {
         let clip = scrollView.contentView
         let start = clip.bounds.origin
-        view.go(to: page)
+        jump()
         let target = clip.bounds.origin
         let distance = abs(target.y - start.y)
         guard distance > 1 else { return }

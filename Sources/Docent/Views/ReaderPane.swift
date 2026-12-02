@@ -19,7 +19,17 @@ struct ReaderPane: View {
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if reader.finder.isVisible {
+                    // 批注工具条也开着时排在它下面，窄窗口里两条不会叠在一起
+                    FindBar(finder: reader.finder)
+                        .padding(.top, reader.markup.toolbarVisible ? 56 : 10)
+                        .padding(.trailing, 14)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
             .animation(Motion.content, value: reader.markup.toolbarVisible)
+            .animation(Motion.content, value: reader.finder.isVisible)
             .overlay(alignment: .bottom) {
                 if let progress = reader.ocrProgress {
                     HStack(spacing: 8) {

@@ -43,6 +43,7 @@ struct ReaderHeader: View {
                 .buttonStyle(IconButtonStyle())
                 .help((reader.continuousScroll ? tr("连续滚动", "Continuous") : tr("单页", "Single page")) + ShortcutStore.shared.hint(.toggleLayout))
 
+                findButton(reader)
                 markupButton(reader.markup)
 
                 if LectureController.isSupported {
@@ -190,6 +191,17 @@ struct ReaderHeader: View {
                 .buttonStyle(IconButtonStyle(size: 26))
                 .help(tr("放大", "Zoom in") + ShortcutStore.shared.hint(.zoomIn))
         }
+    }
+
+    /// 文档内搜索的开关。
+    private func findButton(_ reader: ReaderModel) -> some View {
+        Button {
+            if reader.finder.isVisible { reader.finder.close() } else { reader.finder.show(prefill: reader.selection) }
+        } label: {
+            Label(tr("查找", "Find"), systemImage: "magnifyingglass")
+        }
+        .buttonStyle(IconButtonStyle(isOn: reader.finder.isVisible))
+        .help(tr("在课件中查找", "Find in deck") + " ⌘F")
     }
 
     /// 批注工具条的开关。PDF 课件有改动还没写进原文件时，右上角有个小点。
