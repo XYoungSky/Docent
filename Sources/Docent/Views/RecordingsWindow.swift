@@ -197,7 +197,8 @@ final class RecordingsWindow: NSObject {
             MainActor.assumeIsolated {
                 let title = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard response == .alertFirstButtonReturn, !title.isEmpty, let self else { return }
-                try? self.store.update(id) { $0.title = title }
+                // 存不上时标题保持原样；重新载入后列表显示的就是实际保存的标题
+                _ = try? self.store.update(id) { $0.title = title }
                 self.reload()
             }
         }
