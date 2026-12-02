@@ -29,12 +29,20 @@ struct SidebarView: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
 
-            switch mode {
-            case .files: files(library)
-            case .pages, .outline: deckContent
+            // 新旧两页叠在原处交替淡出淡入；放在 VStack 里时会上下排开，新的一页先出现在下面再跳上去
+            ZStack(alignment: .top) {
+                switch mode {
+                case .files:
+                    VStack(spacing: 0) { files(library) }
+                        .transition(.swap)
+                case .pages, .outline:
+                    deckContent
+                        .id(mode)
+                        .transition(.swap)
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
 
-            Spacer(minLength: 0)
             footer
         }
         .background(Theme.sidebar)
@@ -57,7 +65,7 @@ struct SidebarView: View {
             }
             // 换课件时整个换掉，滚动位置、缩略图都重新来
             .id(reader.sourceURL)
-            .transition(.opacity)
+            .transition(.swap)
         } else {
             Text(mode == .pages ? tr("打开课件后，这里显示每一页", "Open a deck to see its pages here")
                  : tr("打开课件后，这里显示它的目录", "Open a deck to see its outline here"))
@@ -92,7 +100,7 @@ struct SidebarView: View {
                                     isSelected: model.selectedFile == row.node.url,
                                     selection: selection) { activate(row.node) }
                                 .popContextMenu { contextItems(for: row.node) }
-                                .transition(.opacity.combined(with: .offset(y: -4)))
+                                .transition(.row)
                         }
                     } else {
                         let matches = library.nodes.flatMap(\.allFiles)

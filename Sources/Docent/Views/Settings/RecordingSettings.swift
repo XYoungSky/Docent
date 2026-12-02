@@ -41,7 +41,7 @@ struct RecordingSettings: View {
                 }
                 if showsWhisper {
                     WhisperModelRow(model: whisper, inUse: settings.transcriptionEngine == .whisper)
-                        .transition(.opacity)
+                        .transition(.row)
                 }
             }
             .animation(Motion.content, value: settings.transcriptionEngine)

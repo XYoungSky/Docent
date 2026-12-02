@@ -79,37 +79,20 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     private var router: SettingsRouter { SettingsRouter.shared }
     private var section: SettingsSection { router.section }
+    @Namespace private var selection
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
             Rectangle().fill(Theme.border).frame(width: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text(section.title)
-                        .font(.system(size: 22, weight: .semibold, design: .serif))
-                        .foregroundStyle(Theme.text)
-                    Group {
-                        switch section {
-                        case .model: ModelSettings()
-                        case .explain: ExplainSettings()
-                        case .explanationStyle: ExplanationStyleSettings()
-                        case .notes: NotesSettings()
-                        case .recording: RecordingSettings()
-                        case .appearance: AppearanceSettings()
-                        case .shortcuts: ShortcutSettings()
-                        case .data: DataSettings()
-                        }
-                    }
-                }
-                .padding(.horizontal, 32)
-                .padding(.top, 44)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(section)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+            // 每个分区一个 ScrollView，换分区时整个换掉：新的从顶部开始，不沿用上一页的滚动位置；
+            // 放在 ZStack 里，新旧两页叠在原处交替淡出淡入
+            ZStack(alignment: .top) {
+                page
+                    .id(section)
+                    .transition(.swap)
             }
-            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.panel)
         }
         .frame(width: 760, height: 540)
@@ -118,12 +101,39 @@ struct SettingsView: View {
         .onDisappear { ShortcutStore.shared.endRecording() }
     }
 
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text(section.title)
+                    .font(.system(size: 22, weight: .semibold, design: .serif))
+                    .foregroundStyle(Theme.text)
+                Group {
+                    switch section {
+                    case .model: ModelSettings()
+                    case .explain: ExplainSettings()
+                    case .explanationStyle: ExplanationStyleSettings()
+                    case .notes: NotesSettings()
+                    case .recording: RecordingSettings()
+                    case .appearance: AppearanceSettings()
+                    case .shortcuts: ShortcutSettings()
+                    case .data: DataSettings()
+                    }
+                }
+            }
+            .padding(.horizontal, 32)
+            .padding(.top, 44)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.never)
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             Color.clear.frame(height: 48)
             ForEach(SettingsSection.visible) { item in
-                SectionButton(section: item, selected: section == item) {
-                    withAnimation(Motion.content) { router.section = item }
+                SectionButton(section: item, selected: section == item, namespace: selection) {
+                    withAnimation(Motion.snappy) { router.section = item }
                 }
             }
             Spacer()
@@ -142,6 +152,7 @@ struct SettingsView: View {
 private struct SectionButton: View {
     let section: SettingsSection
     let selected: Bool
+    let namespace: Namespace.ID
     let action: () -> Void
     @ViewState private var hovering = false
 
@@ -159,15 +170,22 @@ private struct SectionButton: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? Theme.selected : (hovering ? Theme.hover : .clear))
-            )
+            .background {
+                // 选中的底色在分区之间滑动，和主窗口侧边栏一致
+                if selected {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Theme.selected)
+                        .matchedGeometryEffect(id: "section", in: namespace)
+                } else if hovering {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Theme.hover)
+                        .transition(.opacity)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
-        .animation(Motion.hover, value: selected)
     }
 }

@@ -13,7 +13,7 @@ struct ChatPanel: View {
                 KeyBanner()
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.row)
             }
             ChatWebView(bridge: model.chat.web)
             Composer()

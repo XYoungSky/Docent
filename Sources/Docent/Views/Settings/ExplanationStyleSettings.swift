@@ -25,7 +25,6 @@ struct ExplanationStyleSettings: View {
                         .accessibilityLabel(tr("例题", "Worked examples"))
                 }
             }
-            .animation(Motion.content, value: style)
 
             CustomStyleCard(text: $settings.explanationStyle.custom)
 

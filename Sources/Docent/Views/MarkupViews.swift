@@ -20,12 +20,13 @@ struct MarkupToolbar: View {
             tool(.note)
             tool(.text)
             tool(.ink)
-            if let kind = markup.tool.kind {
-                separator
-                ColorSwatches(kind: kind, selected: markup.color(for: kind)) { markup.setColor($0, for: kind) }
-                    .padding(.horizontal, 4)
-                    .transition(.opacity)
-            }
+            separator
+            // 颜色一直占着同样宽的位置：换工具时工具条不变宽变窄，按钮不会从鼠标底下挪走。
+            // 「选择」时是高亮的颜色（选中文字后，浮动工具条上的「高亮」用它）
+            let kind = markup.tool.kind ?? .highlight
+            ColorSwatches(kind: kind, selected: markup.color(for: kind)) { markup.setColor($0, for: kind) }
+                .frame(width: ColorSwatches.width(count: MarkupColor.allCases.count), alignment: .leading)
+                .padding(.horizontal, 4)
             separator
             PopMenuButton(style: IconButtonStyle(size: 30, circular: true), items: saveItems) {
                 Label(tr("保存", "Save"), systemImage: "square.and.arrow.down")
@@ -111,6 +112,11 @@ struct ColorSwatches: View {
     let selected: MarkupColor?
     let pick: (MarkupColor) -> Void
 
+    /// 几个圆点排开的宽度（每个 24，间距 3）。
+    static func width(count: Int) -> CGFloat {
+        CGFloat(count) * 24 + CGFloat(max(count - 1, 0)) * 3
+    }
+
     var body: some View {
         HStack(spacing: 3) {
             ForEach(MarkupColor.palette(for: kind)) { color in
@@ -167,20 +173,27 @@ struct MarkupOverlay: View {
                         case .note, .comment:
                             NoteCard(markup: markup, editing: editing)
                                 .position(cardPosition(anchor, in: geometry.size, beside: editing.target == .note))
+                                // 换一个批注时是新的卡片：在新位置淡入，而不是从旧位置滑过去
+                                .id("card-" + (editing.id ?? "new"))
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         case .text:
                             TextBoxEditor(markup: markup, editing: editing, scale: reader.scale)
                                 .offset(x: anchor.minX, y: anchor.minY)
+                                .id("text-" + (editing.id ?? "new"))
                         }
                     } else if let selected = markup.selected {
+                        // 选中框和工具条按批注区分：点另一个批注时，旧的原地淡出、新的原地出现，不从一处滑到另一处
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .strokeBorder(Theme.accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                             .frame(width: anchor.width + 6, height: anchor.height + 6)
                             .position(x: anchor.midX, y: anchor.midY)
                             .allowsHitTesting(false)
+                            .id("outline-" + selected.id)
+                            .transition(.opacity)
                         FloatingBar(rect: anchor, container: geometry.size, width: 300) {
                             SelectedMarkupBar(markup: markup, item: selected) { explain(selected) }
                         }
+                        .id("bar-" + selected.id)
                     }
                 }
             }

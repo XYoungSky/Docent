@@ -65,7 +65,7 @@ private struct TaskModelRow: View {
                     }
                 }
                 .padding(.leading, 18)
-                .transition(.opacity)
+                .transition(.row)
             }
         }
         .animation(Motion.content, value: ref)
@@ -220,6 +220,7 @@ private struct ProviderList: View {
                 } onDelete: {
                     confirmDelete(provider)
                 }
+                .transition(.row)
             }
             HStack(spacing: 8) {
                 PopMenuButton(style: TextButtonStyle()) {
@@ -356,7 +357,7 @@ private struct ProviderEditor: View {
                         Button(tr("改用 Kimi Code 地址", "Use Kimi Code URL")) { useKimiCode() }
                             .buttonStyle(OutlineButtonStyle())
                     }
-                    .transition(.opacity)
+                    .transition(.row)
                 }
                 SettingsRow(title: tr("模型", "Model"), help: modelHelp) {
                     HStack(spacing: 6) {

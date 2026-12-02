@@ -151,7 +151,7 @@ struct OutlineList: View {
                                    isCurrent: item.id == current, selection: selection,
                                    toggle: { toggle(item) }, open: { reader.open(item) })
                             .id(item.id)
-                            .transition(.opacity.combined(with: .offset(y: -4)))
+                            .transition(.row)
                     }
                 }
                 .padding(.horizontal, 8)

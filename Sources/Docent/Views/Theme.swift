@@ -39,6 +39,36 @@ enum Motion {
     static let hover: Animation = .easeOut(duration: 0.12)
     /// 按下反馈。
     static let press: Animation = .easeOut(duration: 0.08)
+    /// 浮动工具条、提示的出现和收起：带一点弹性，像系统的弹出面板。
+    static var pop: Animation? { reduced ? nil : .spring(response: 0.3, dampingFraction: 0.86) }
+    /// 被换掉、被删掉的内容很快淡出，不和补上来的内容叠在一起。
+    static var fadeOut: Animation? { reduced ? nil : .easeOut(duration: 0.1) }
+    /// 新内容稍等一下再淡入：等旧的淡出、周围的内容让开位置。
+    static var fadeIn: Animation? { reduced ? nil : .easeOut(duration: 0.2).delay(0.08) }
+}
+
+extension AnyTransition {
+    /// 浮在内容上的工具条和提示（批注工具条、搜索条、识别进度）：淡入，并从稍小放大到原样。
+    /// 不用 `move(edge:)`：它会从容器边上一路滑进来，越过顶栏。`edge` 是工具条贴着的那一边。
+    static func pop(_ edge: VerticalEdge) -> AnyTransition {
+        .opacity
+            .combined(with: .scale(scale: 0.96, anchor: edge == .top ? .top : .bottom))
+            .combined(with: .offset(y: edge == .top ? -6 : 6))
+            .animation(Motion.pop)
+    }
+
+    /// 列表、设置卡片里插入或删掉的一行：删的先很快淡出，下面的再补上；插入的等下面让开位置再淡入。
+    /// 只用 `.opacity` 时，补位的行会从正在淡出（淡入）的行上滑过，两行的字叠在一起。
+    static var row: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(Motion.fadeIn), removal: .opacity.animation(Motion.fadeOut))
+    }
+
+    /// 整块内容换成另一块（设置的分区、侧边栏的页签、录音条和提示）：旧的很快淡出，新的随后淡入并略微上移。
+    /// 新旧两块要放在 ZStack 里：在 VStack、ScrollView 里它们会上下排开，新的先出现在下面再跳上去。
+    static var swap: AnyTransition {
+        .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)).animation(Motion.fadeIn),
+                    removal: .opacity.animation(Motion.fadeOut))
+    }
 }
 
 extension NSColor {

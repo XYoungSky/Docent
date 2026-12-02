@@ -222,5 +222,7 @@ struct SettingsRow<Control: View>: View {
                     .padding(.leading, 14)
             }
         }
+        // 按条件出现、消失的行（Kimi 提示、隐私、自动检测到的限制……）
+        .transition(.row)
     }
 }

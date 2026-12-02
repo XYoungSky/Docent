@@ -21,40 +21,14 @@ struct RecordingDock: View {
                 }
                 .transition(.opacity)
             }
-            if lectures.isRecording {
-                if lectures.showsCaptions, !(lectures.captionFinal.isEmpty && lectures.captionVolatile.isEmpty) {
-                    CaptionCard(final: lectures.captionFinal, volatile: lectures.captionVolatile,
-                                locale: lectures.recorder.recording?.locale ?? model.settings.recordingLocale)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
-                RecordingCapsule(lectures: lectures)
-                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
-            } else if let problem = lectures.problem {
-                DockToast {
-                    Image(systemName: "exclamationmark.triangle")
-                        .foregroundStyle(Theme.danger)
-                    Text(problem)
-                        .lineLimit(2)
-                    DockButton(title: tr("关闭", "Dismiss")) { lectures.dismissProblem() }
-                }
-                .transition(.opacity)
-            } else if let saved = lectures.saved {
-                let busy = lectures.transcription.isBusy(with: saved.id)
-                DockToast {
-                    if busy {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "checkmark.circle").foregroundStyle(Theme.accent)
-                    }
-                    Text(busy
-                         ? tr("已保存 \(Self.length(saved.duration))的录音，正在转写…", "Saved \(Self.length(saved.duration)) of audio, transcribing…")
-                         : tr("已保存 \(Self.length(saved.duration))的录音，转写完成", "Saved \(Self.length(saved.duration)) of audio, transcribed"))
-                    DockButton(title: tr("查看", "View")) {
-                        RecordingsWindow.shared.show(select: saved.id)
-                        lectures.dismissSaved()
-                    }
-                }
-                .transition(.opacity)
+            if lectures.isRecording, lectures.showsCaptions, !(lectures.captionFinal.isEmpty && lectures.captionVolatile.isEmpty) {
+                CaptionCard(final: lectures.captionFinal, volatile: lectures.captionVolatile,
+                            locale: lectures.recorder.recording?.locale ?? model.settings.recordingLocale)
+                    .transition(.pop(.bottom))
+            }
+            // 录音条和停止后的提示占同一个位置：放在 ZStack 里原地交替，不在 VStack 里上下排开再跳一下
+            ZStack(alignment: .bottom) {
+                dockContent(lectures)
             }
         }
         .padding(.bottom, 16)
@@ -64,6 +38,40 @@ struct RecordingDock: View {
         .animation(Motion.content, value: lectures.saved)
         .animation(Motion.content, value: lectures.problem)
         .animation(Motion.content, value: lectures.engineNotice)
+    }
+
+    @ViewBuilder
+    private func dockContent(_ lectures: LectureController) -> some View {
+        if lectures.isRecording {
+            RecordingCapsule(lectures: lectures)
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
+        } else if let problem = lectures.problem {
+            DockToast {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(Theme.danger)
+                Text(problem)
+                    .lineLimit(2)
+                DockButton(title: tr("关闭", "Dismiss")) { lectures.dismissProblem() }
+            }
+            .transition(.swap)
+        } else if let saved = lectures.saved {
+            let busy = lectures.transcription.isBusy(with: saved.id)
+            DockToast {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "checkmark.circle").foregroundStyle(Theme.accent)
+                }
+                Text(busy
+                     ? tr("已保存 \(Self.length(saved.duration))的录音，正在转写…", "Saved \(Self.length(saved.duration)) of audio, transcribing…")
+                     : tr("已保存 \(Self.length(saved.duration))的录音，转写完成", "Saved \(Self.length(saved.duration)) of audio, transcribed"))
+                DockButton(title: tr("查看", "View")) {
+                    RecordingsWindow.shared.show(select: saved.id)
+                    lectures.dismissSaved()
+                }
+            }
+            .transition(.swap)
+        }
     }
 
     static func length(_ seconds: Double) -> String {

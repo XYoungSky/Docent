@@ -16,7 +16,7 @@ struct ReaderPane: View {
                 if reader.markup.toolbarVisible {
                     MarkupToolbar(markup: reader.markup)
                         .padding(.top, 10)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(.pop(.top))
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -25,11 +25,11 @@ struct ReaderPane: View {
                     FindBar(finder: reader.finder)
                         .padding(.top, reader.markup.toolbarVisible ? 56 : 10)
                         .padding(.trailing, 14)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(.pop(.top))
                 }
             }
-            .animation(Motion.content, value: reader.markup.toolbarVisible)
-            .animation(Motion.content, value: reader.finder.isVisible)
+            .animation(Motion.pop, value: reader.markup.toolbarVisible)
+            .animation(Motion.pop, value: reader.finder.isVisible)
             .overlay(alignment: .bottom) {
                 if let progress = reader.ocrProgress {
                     HStack(spacing: 8) {
@@ -45,7 +45,7 @@ struct ReaderPane: View {
                     .overlay(Capsule().strokeBorder(Theme.border))
                     .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
                     .padding(.bottom, model.lectures.isRecording ? 64 : 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.pop(.bottom))
                     .help(tr("正在识别无文字层的页面", "Recognizing pages without a text layer"))
                 }
             }

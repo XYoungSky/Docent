@@ -24,7 +24,8 @@ struct ReaderColumn: View {
     var body: some View {
         VStack(spacing: 0) {
             ReaderHeader()
-            content
+            // 状态之间切换（打开中、转换中、出错、阅读）时新旧两块叠在原处，不在 VStack 里上下排开
+            ZStack { content }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(Motion.content, value: phaseID)
                 .overlay(alignment: .bottom) {
