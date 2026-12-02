@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// App 自己的数据目录。课程文件夹本身只读，所有生成的数据都放在这里。
+/// App 自己的数据目录。课程文件夹本身只读（唯一的例外是用户主动把批注保存回原 PDF），所有生成的数据都放在这里。
 enum AppPaths {
     static let appName = "Docent"
 
@@ -9,6 +9,10 @@ enum AppPaths {
     static var caches: URL { directory(.cachesDirectory) }
 
     static var chats: URL { ensure(support.appendingPathComponent("Chats", isDirectory: true)) }
+    /// 批注相对原文件的改动（`MarkupStore`）。
+    static var markup: URL { ensure(support.appendingPathComponent("Markup", isDirectory: true)) }
+    /// 第一次把批注写回原文件之前，原文件的备份（`OriginalBackups`）。
+    static var originals: URL { ensure(support.appendingPathComponent("Originals", isDirectory: true)) }
     static var convertedPDFs: URL { ensure(caches.appendingPathComponent("Converted", isDirectory: true)) }
     static var extractedText: URL { ensure(caches.appendingPathComponent("Text", isDirectory: true)) }
 

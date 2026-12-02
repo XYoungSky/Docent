@@ -48,7 +48,7 @@ extension AppModel {
         }
     }
 
-    /// 把对话、统计、课程说明、最近的文件夹、录音和缓存都改到新位置。
+    /// 把对话、统计、课程说明、最近的文件夹、录音、批注、原文件备份和缓存都改到新位置。
     func relocate(_ remap: PathRemap) {
         guard !remap.isEmpty else { return }
         // 先改登记：推出来的文件夹移动会让同一文件夹里的其他课件也跟着改，缓存按这份完整的清单改名
@@ -63,6 +63,8 @@ extension AppModel {
         settings.relocateCourseNotes(using: remap)
         library.relocate(using: remap)
         RecordingStore.shared.relocate(using: remap)
+        MarkupStore.shared.relocate(using: remap)
+        OriginalBackups.shared.relocate(using: remap)
         if let last = UserDefaults.standard.string(forKey: Self.lastFileKey), let new = remap.file(last) {
             UserDefaults.standard.set(new, forKey: Self.lastFileKey)
         }
