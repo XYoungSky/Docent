@@ -280,6 +280,7 @@ private struct ColumnChart: View {
                     Text(scale.label(tick))
                         .font(.system(size: 10.5).monospacedDigit())
                         .foregroundStyle(Theme.text3)
+                        .printReveal(lineHeight: 13, key: scale.label(tick))
                         .frame(width: Self.axisWidth - 8, alignment: .trailing)
                         .offset(y: y - 7)
                 }
@@ -297,6 +298,7 @@ private struct ColumnChart: View {
                                 .fill(Theme.accent)
                                 .frame(width: barWidth, height: max(height, 2))
                                 .opacity(dimmed ? 0.35 : 1)
+                                .animation(Motion.hover, value: dimmed)
                         }
                     }
                     .frame(width: slot, height: plotHeight)
@@ -313,8 +315,10 @@ private struct ColumnChart: View {
                         Text(dateLabel(bucket.start, long: false))
                             .font(.system(size: 10.5))
                             .foregroundStyle(hovered == bucket.start ? Theme.text : Theme.text3)
+                            .animation(Motion.hover, value: hovered == bucket.start)
                             .lineLimit(1)
                             .fixedSize()
+                            .printReveal(lineHeight: 13, key: dateLabel(bucket.start, long: false))
                             .frame(width: slot * CGFloat(stride) + 20)
                             .offset(x: x + slot / 2 - (slot * CGFloat(stride) + 20) / 2, y: plotHeight + 5)
                     }
@@ -334,11 +338,10 @@ private struct ColumnChart: View {
                         .frame(width: box.width, height: box.height, alignment: .bottom)
                         .offset(x: centerX - box.width / 2, y: bottom - box.height)
                         .allowsHitTesting(false)
-                        .transition(.opacity)
+                        .transition(.opacity.animation(Motion.hover))
                 }
             }
         }
-        .animation(Motion.hover, value: hovered)
         .animation(Motion.content, value: buckets)
         .animation(Motion.content, value: metric)
     }
@@ -413,13 +416,17 @@ private struct Tooltip: View {
     let value: String
 
     var body: some View {
+        // 出现时文字很快印出（不按位置错开）；之后鼠标移到别的格子、别的柱，提示直接跟过去、文字直接换，
+        // 不滑动，也不让新旧文字叠在一起渐变
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.text2)
+                .printReveal(lineHeight: 14, cascade: false)
             Text(value)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.text)
+                .printReveal(lineHeight: 16, cascade: false)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -487,6 +494,7 @@ private struct HeatmapLegend: View {
     var body: some View {
         HStack(spacing: 3) {
             Text(tr("少", "Less"))
+                .printReveal(lineHeight: 13)
                 .padding(.trailing, 3)
             ForEach(0..<5, id: \.self) { level in
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -494,6 +502,7 @@ private struct HeatmapLegend: View {
                     .frame(width: 10, height: 10)
             }
             Text(tr("多", "More"))
+                .printReveal(lineHeight: 13)
                 .padding(.leading, 3)
         }
         .font(.system(size: 11))
@@ -538,6 +547,7 @@ private struct HeatmapGrid: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(Theme.text3)
                             .fixedSize()
+                            .printReveal(lineHeight: 13)
                             .offset(x: left + CGFloat(label.id) * pitch)
                     }
                     ForEach(weekdayLabels) { label in
@@ -545,6 +555,7 @@ private struct HeatmapGrid: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(Theme.text3)
                             .fixedSize()
+                            .printReveal(lineHeight: 13)
                             .frame(height: cell)
                             .offset(y: top + CGFloat(label.id) * pitch)
                     }
@@ -589,12 +600,12 @@ private struct HeatmapGrid: View {
                             .frame(width: box.width, height: box.height, alignment: .bottom)
                             .offset(x: centerX - box.width / 2, y: bottom - box.height)
                             .allowsHitTesting(false)
-                            .transition(.opacity)
+                            .transition(.opacity.animation(Motion.hover))
                     }
                 }
             }
         }
-        .animation(Motion.hover, value: hovered)
+        // 悬停的框和提示直接跟着鼠标走，不滑动（滑动时提示里新旧两行字叠在一起渐变，看起来发虚）
         .animation(Motion.content, value: metric)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("过去一年", "Past year"))

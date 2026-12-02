@@ -9,8 +9,9 @@ extension View {
     /// - Parameters:
     ///   - lineHeight: 一行大约多高，用来把多行文字分成一行行先后揭开。
     ///   - key: 变了就重新印一遍（比如统计数字换了时间段、说明文字换了内容）。
-    func printReveal(lineHeight: CGFloat = 16, key: AnyHashable? = nil) -> some View {
-        modifier(PrintReveal(lineHeight: lineHeight, key: key))
+    ///   - cascade: 按在页里的上下位置错开开始；跟着鼠标出现的提示不用等，传 false。
+    func printReveal(lineHeight: CGFloat = 16, key: AnyHashable? = nil, cascade: Bool = true) -> some View {
+        modifier(PrintReveal(lineHeight: lineHeight, key: key, cascade: cascade))
     }
 
     /// 一页的范围：页里的文字按在这一页里的上下位置决定先后。
@@ -28,6 +29,7 @@ private struct PrintReveal: ViewModifier {
 
     let lineHeight: CGFloat
     let key: AnyHashable?
+    let cascade: Bool
     @State private var progress: Double = Motion.reduced ? 1 : 0
     @State private var delay = 0.0
 
@@ -37,8 +39,10 @@ private struct PrintReveal: ViewModifier {
             .background {
                 GeometryReader { proxy in
                     Color.clear.onAppear {
-                        let y = proxy.frame(in: .named(Self.space)).minY
-                        delay = Double(min(max(y, 0), Self.depth) / Self.depth) * Self.stagger
+                        if cascade {
+                            let y = proxy.frame(in: .named(Self.space)).minY
+                            delay = Double(min(max(y, 0), Self.depth) / Self.depth) * Self.stagger
+                        }
                         reveal()
                     }
                 }
