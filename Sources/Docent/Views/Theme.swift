@@ -47,6 +47,8 @@ enum Motion {
     static var rowIn: Animation? { reduced ? nil : .smooth(duration: 0.3).delay(0.04) }
     /// 列表里删掉的一行：比补位的行快一些淡出。
     static var rowOut: Animation? { reduced ? nil : .smooth(duration: 0.2) }
+    /// 文字逐行印出（`printReveal`）的一行：起步快、收尾放慢，像笔划过去停下来。
+    static var print: Animation? { reduced ? nil : .timingCurve(0.3, 0, 0.2, 1, duration: 0.3) }
 }
 
 extension AnyTransition {
@@ -59,11 +61,17 @@ extension AnyTransition {
             .animation(Motion.pop)
     }
 
-    /// 列表、设置卡片里插入或删掉的一行：插入时从上一行底下略微落下并淡入，删除时略微收起并淡出，
-    /// 和周围让位、补位的行同时进行。
+    /// 列表、设置卡片里插入或删掉的一行：原地淡入淡出，和周围让位、补位的行同时进行；
+    /// 行里的文字由 `printReveal` 逐行印出，不再另加位移。
     static var row: AnyTransition {
-        .asymmetric(insertion: .opacity.combined(with: .offset(y: -8)).animation(Motion.rowIn),
-                    removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)).animation(Motion.rowOut))
+        .asymmetric(insertion: .opacity.animation(Motion.rowIn), removal: .opacity.animation(Motion.rowOut))
+    }
+
+    /// 整页换成另一页、不分方向（设置的分区、学习统计）：旧的一页很快淡出，新的一页淡入，
+    /// 页里的文字由 `printReveal` 逐行印出。新旧两页要放在 ZStack 里。
+    static var pageFade: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(Motion.reduced ? nil : .easeOut(duration: 0.2)),
+                    removal: .opacity.animation(Motion.reduced ? nil : .easeOut(duration: 0.12)))
     }
 
     /// 按方向切换的整页（设置的分区、侧边栏的页签）：新的一页从 `edge` 那边滑进来，旧的一页往反方向滑出，

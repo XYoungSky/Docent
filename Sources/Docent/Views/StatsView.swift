@@ -80,25 +80,30 @@ struct StatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header(summary)
-                if log.isEmpty {
-                    EmptyStats()
-                } else {
-                    tiles(summary)
-                    chartCard(summary)
-                    HeatmapCard(year: StudyCalendar(log: log), metric: metric)
-                    if !summary.decks.isEmpty {
-                        DeckList(rows: summary.decks, roots: library.courseRoots, openDeck: openDeck)
+                Group {
+                    if log.isEmpty {
+                        EmptyStats()
+                    } else {
+                        tiles(summary)
+                        chartCard(summary)
+                        HeatmapCard(year: StudyCalendar(log: log), metric: metric)
+                        if !summary.decks.isEmpty {
+                            DeckList(rows: summary.decks, roots: library.courseRoots, openDeck: openDeck)
+                        }
+                        if !summary.tasks.isEmpty { TaskList(rows: summary.tasks, partial: summary.tasksPartial) }
+                        if summary.models.contains(where: { !$0.name.isEmpty }) { ModelList(rows: summary.models) }
                     }
-                    if !summary.tasks.isEmpty { TaskList(rows: summary.tasks, partial: summary.tasksPartial) }
-                    if summary.models.contains(where: { !$0.name.isEmpty }) { ModelList(rows: summary.models) }
                 }
+                // 换时间段时数字、列表直接换成新的，文字逐行印出（`printReveal`）；不让列表里的行滑来滑去、数字滚动。
+                // 柱状图自己按数据变化做动画
+                .transaction(value: period) { $0.animation = nil }
             }
             .padding(.horizontal, 32)
             .padding(.top, 44)
             .padding(.bottom, 32)
             .frame(maxWidth: 920, alignment: .leading)
             .frame(maxWidth: .infinity)
-            .animation(Motion.content, value: period)
+            .printRevealPage()
         }
         .scrollIndicators(.never)
         .background(Theme.panel)
@@ -110,10 +115,12 @@ struct StatsView: View {
             Text(tr("学习统计", "Statistics"))
                 .font(.system(size: 22, weight: .semibold, design: .serif))
                 .foregroundStyle(Theme.text)
+                .printReveal(lineHeight: 28)
             if summary.streak > 0 {
                 Label(tr("连续 \(summary.streak) 天", summary.streak == 1 ? "1-day streak" : "\(summary.streak)-day streak"), systemImage: "flame")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.text2)
+                    .printReveal(key: summary.streak)
                     .padding(.horizontal, 9)
                     .frame(height: 24)
                     .background(Capsule().fill(Theme.hover))
@@ -163,9 +170,11 @@ struct StatsView: View {
                 Text(metric.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.text)
+                    .printReveal(key: metric)
                 Text(unitCaption(summary.unit))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.text3)
+                    .printReveal(key: summary.unit)
                 Spacer()
                 SegmentedPicker(selection: $metric, options: StatsMetric.allCases.map { ($0, $0.title) })
             }
@@ -198,17 +207,19 @@ private struct StatTile: View {
             Text(label)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.text2)
+                .printReveal()
             Text(value)
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
+                .printReveal(lineHeight: 30, key: value)
             Text(caption)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.text3)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .printReveal(key: caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -229,6 +240,7 @@ private struct EmptyStats: View {
             Text(tr("暂无学习记录", "No study history"))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.text)
+                .printReveal(lineHeight: 20)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 80)
@@ -433,10 +445,11 @@ private struct HeatmapCard: View {
                 Text(tr("过去一年", "Past year"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.text)
+                    .printReveal()
                 Text(tr("学习 \(year.activeDays) 天", year.activeDays == 1 ? "1 day" : "\(year.activeDays) days"))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.text3)
-                    .contentTransition(.numericText())
+                    .printReveal(key: year.activeDays)
                 Spacer(minLength: 12)
                 HeatmapLegend()
             }
@@ -824,6 +837,7 @@ private struct RankCard<Content: View>: View {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.text2)
+                    .printReveal(key: title)
                     .padding(.leading, 4)
                 Spacer()
                 trailing
@@ -878,12 +892,14 @@ private struct RankRow: View {
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .printReveal(key: title)
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.text3)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .printReveal(lineHeight: 14, key: subtitle)
                     }
                 }
                 Spacer(minLength: 12)
@@ -891,6 +907,7 @@ private struct RankRow: View {
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(Theme.text2)
                     .lineLimit(1)
+                    .printReveal(key: detail)
                     .layoutPriority(1)
                 if action != nil {
                     Image(systemName: "chevron.right")

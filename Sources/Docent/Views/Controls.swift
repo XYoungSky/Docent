@@ -162,6 +162,7 @@ struct SettingsCard<Content: View>: View {
                     Text(title)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.text2)
+                        .printReveal(lineHeight: 15, key: title)
                     if let help { InfoTip(text: help) }
                 }
                 .padding(.leading, 4)
@@ -176,8 +177,9 @@ struct SettingsCard<Content: View>: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.text3)
                     .lineSpacing(2)
-                    .padding(.horizontal, 4)
                     .fixedSize(horizontal: false, vertical: true)
+                    .printReveal(lineHeight: 16, key: footer)
+                    .padding(.horizontal, 4)
             }
         }
     }
@@ -200,14 +202,17 @@ struct SettingsRow<Control: View>: View {
                         Text(title)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.text)
+                            .printReveal(key: title)
                         if let help { InfoTip(text: help) }
                     }
                     if let detail {
+                        // 说明变了（测试结果、选项的解释……）就重新印一遍
                         Text(detail)
                             .font(.system(size: 11.5))
                             .foregroundStyle(detailColor)
-                            .transition(.opacity)
                             .fixedSize(horizontal: false, vertical: true)
+                            .printReveal(lineHeight: 15, key: detail)
+                            .transition(.opacity)
                     }
                 }
                 Spacer(minLength: 12)
