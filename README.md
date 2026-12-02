@@ -13,6 +13,7 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 - Press ⌘E to explain the current page. Select text, or Shift-drag a box around a figure or formula, to have it explained, translated or illustrated with examples. Or just ask (⌘L).
 - Formulas, code, tables and diagrams render properly in answers; diagrams open in a zoomable preview and can be saved as images.
 - Have each page explained as you turn to it, and set how long answers are and how many diagrams and worked examples they include.
+- **Pages and outline**: switch the sidebar to **Pages** for page thumbnails (pages with markup are marked), or to **Outline** for the deck's own table of contents, with the current section highlighted.
 - **Find** (⌘F): search the whole deck with every match highlighted, and step through them with ⌘G. Phrases split across lines are found too, and so are scanned pages once their text is recognized.
 - **Markup**: highlight, underline and strike through text, add comments to them, and add notes, text boxes and pen drawings. Save it back into the original PDF (the original is backed up first) or as a copy.
 

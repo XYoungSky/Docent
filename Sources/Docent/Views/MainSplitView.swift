@@ -7,6 +7,8 @@ enum PanelKeys {
     static let showsChat = "ui.showsChat"
     static let sidebarWidth = "ui.sidebarWidth"
     static let chatWidth = "ui.chatWidth"
+    /// 侧边栏显示文件、页面还是目录（`SidebarMode` 的原始值）。
+    static let sidebarMode = "ui.sidebarMode"
 }
 
 /// 三栏布局。两侧面板开合时保持自身宽度、整体平移（像抽屉一样滑入滑出，内容不重排），

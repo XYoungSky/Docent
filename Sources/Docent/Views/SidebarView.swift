@@ -3,6 +3,7 @@ import SwiftUI
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     let onCollapse: () -> Void
+    @AppStorage(PanelKeys.sidebarMode) private var mode: SidebarMode = .files
     @ViewState private var query = ""
     @ViewState private var expanded: Set<URL> = []
     @ViewState private var expandedRoot: URL?
@@ -24,54 +25,13 @@ struct SidebarView: View {
             .frame(height: Theme.barHeight)
             .background(WindowDragArea())
 
-            if let root = library.rootURL {
-                FolderMenu(root: root)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 2)
-                SearchField(text: $query)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 6)
-                    .padding(.bottom, 8)
+            SegmentedPicker(selection: $mode, options: SidebarMode.allCases.map { ($0, $0.title) }, fills: true)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
 
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        if library.nodes.isEmpty {
-                            hint(library.isScanning ? tr("正在扫描…", "Scanning…") : tr("无课件", "No decks"))
-                        } else if query.isEmpty {
-                            ForEach(visibleRows(library.nodes), id: \.node.id) { row in
-                                TreeRow(node: row.node, depth: row.depth,
-                                        isExpanded: expanded.contains(row.node.url),
-                                        isSelected: model.selectedFile == row.node.url,
-                                        selection: selection) { activate(row.node) }
-                                    .popContextMenu { contextItems(for: row.node) }
-                                    .transition(.opacity.combined(with: .offset(y: -4)))
-                            }
-                        } else {
-                            let matches = library.nodes.flatMap(\.allFiles)
-                                .filter { $0.name.localizedCaseInsensitiveContains(query) }
-                            if matches.isEmpty { hint(tr("无匹配项", "No matches")) }
-                            ForEach(matches) { node in
-                                TreeRow(node: node, depth: 0, isExpanded: false,
-                                        isSelected: model.selectedFile == node.url,
-                                        selection: selection,
-                                        subtitle: relativeFolder(of: node, root: root)) { activate(node) }
-                                    .popContextMenu { contextItems(for: node) }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 12)
-                }
-                .scrollIndicators(.never)
-            } else {
-                VStack(spacing: 10) {
-                    Text(tr("未打开文件夹", "No folder open"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.text2)
-                    Button(tr("打开文件夹…", "Open Folder…")) { model.chooseFolder() }
-                        .buttonStyle(OutlineButtonStyle())
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            switch mode {
+            case .files: files(library)
+            case .pages, .outline: deckContent
             }
 
             Spacer(minLength: 0)
@@ -86,6 +46,81 @@ struct SidebarView: View {
         .onAppear(perform: expandDefaults)
         .onChange(of: library.nodes) { expandDefaults() }
         .onChange(of: model.selectedFile) { revealSelection() }
+    }
+
+    /// 「页面」「目录」：跟着当前课件；没有打开课件时给个提示。
+    @ViewBuilder
+    private var deckContent: some View {
+        if let reader = model.reader {
+            Group {
+                if mode == .pages { PageThumbnails(reader: reader) } else { OutlineList(reader: reader) }
+            }
+            // 换课件时整个换掉，滚动位置、缩略图都重新来
+            .id(reader.sourceURL)
+            .transition(.opacity)
+        } else {
+            Text(mode == .pages ? tr("打开课件后，这里显示每一页", "Open a deck to see its pages here")
+                 : tr("打开课件后，这里显示它的目录", "Open a deck to see its outline here"))
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.text3)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// 「文件」：课程文件夹里的课件树和搜索。
+    @ViewBuilder
+    private func files(_ library: CourseLibrary) -> some View {
+        if let root = library.rootURL {
+            FolderMenu(root: root)
+                .padding(.horizontal, 10)
+                .padding(.top, 2)
+            SearchField(text: $query)
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    if library.nodes.isEmpty {
+                        hint(library.isScanning ? tr("正在扫描…", "Scanning…") : tr("无课件", "No decks"))
+                    } else if query.isEmpty {
+                        ForEach(visibleRows(library.nodes), id: \.node.id) { row in
+                            TreeRow(node: row.node, depth: row.depth,
+                                    isExpanded: expanded.contains(row.node.url),
+                                    isSelected: model.selectedFile == row.node.url,
+                                    selection: selection) { activate(row.node) }
+                                .popContextMenu { contextItems(for: row.node) }
+                                .transition(.opacity.combined(with: .offset(y: -4)))
+                        }
+                    } else {
+                        let matches = library.nodes.flatMap(\.allFiles)
+                            .filter { $0.name.localizedCaseInsensitiveContains(query) }
+                        if matches.isEmpty { hint(tr("无匹配项", "No matches")) }
+                        ForEach(matches) { node in
+                            TreeRow(node: node, depth: 0, isExpanded: false,
+                                    isSelected: model.selectedFile == node.url,
+                                    selection: selection,
+                                    subtitle: relativeFolder(of: node, root: root)) { activate(node) }
+                                .popContextMenu { contextItems(for: node) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 12)
+            }
+            .scrollIndicators(.never)
+        } else {
+            VStack(spacing: 10) {
+                Text(tr("未打开文件夹", "No folder open"))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.text2)
+                Button(tr("打开文件夹…", "Open Folder…")) { model.chooseFolder() }
+                    .buttonStyle(OutlineButtonStyle())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     private var footer: some View {

@@ -28,6 +28,8 @@ struct AccentToggleStyle: ToggleStyle {
 struct SegmentedPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
+    /// 各段平分整行的宽度（侧边栏顶部的切换）。
+    var fills = false
     @Namespace private var highlight
 
     var body: some View {
@@ -41,6 +43,7 @@ struct SegmentedPicker<Value: Hashable>: View {
                         .font(.system(size: 12, weight: selected ? .medium : .regular))
                         .foregroundStyle(selected ? Theme.text : Theme.text2)
                         .padding(.horizontal, 10)
+                        .frame(maxWidth: fills ? .infinity : nil)
                         .frame(height: 24)
                         .background {
                             if selected {

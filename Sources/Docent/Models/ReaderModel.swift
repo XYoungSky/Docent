@@ -44,6 +44,12 @@ final class ReaderModel {
     let markup: MarkupController
     /// 文档内搜索（⌘F）。
     let finder: DocumentFinder
+    /// 侧边栏「页面」的缩略图。
+    @ObservationIgnored let thumbnails: ThumbnailRenderer
+    /// 课件自带的目录，第一次切到侧边栏的「目录」时才读。
+    private(set) var outline: DeckOutline?
+    /// 目录里展开的条目。放在这里而不是视图里：切换侧边栏后回来还是原样。
+    var outlineExpanded: Set<String> = []
     @ObservationIgnored var onPageChange: ((Int) -> Void)?
     @ObservationIgnored private var extraction: Task<Void, Never>?
     @ObservationIgnored private let renderer: PageRenderer
@@ -59,12 +65,30 @@ final class ReaderModel {
         renderer = PageRenderer(url: pdfURL)
         markup = MarkupController(document: document, deck: sourceURL, pdfURL: pdfURL, canOverwrite: kind == .pdf)
         finder = DocumentFinder(pdfURL: pdfURL)
+        thumbnails = ThumbnailRenderer(url: pdfURL)
         finder.pdf = pdf
         finder.documentText = { [weak self] in self?.text }
         finder.currentPage = { [weak self] in self?.currentPage ?? 1 }
     }
 
     var title: String { sourceURL.deletingPathExtension().lastPathComponent }
+
+    /// 读课件自带的目录（只读一次）。
+    func loadOutline() {
+        guard outline == nil else { return }
+        let outline = DeckOutline(document: document)
+        outlineExpanded = outline.initiallyExpanded
+        self.outline = outline
+    }
+
+    /// 跳到目录里的一项。
+    func open(_ item: DeckOutline.Item) {
+        if let node = DeckOutline.node(item.id, in: document), let destination = DeckOutline.destination(of: node) {
+            pdf.go(to: destination)
+        } else if let page = item.page {
+            pdf.go(to: page)
+        }
+    }
 
     func setRegion(_ region: PageRegion, text: String) {
         self.region = region
