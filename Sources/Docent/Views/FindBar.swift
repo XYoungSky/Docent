@@ -35,18 +35,18 @@ struct FindBar: View {
             } label: {
                 Label(tr("区分大小写", "Match Case"), systemImage: "textformat")
             }
-            .buttonStyle(IconButtonStyle(isOn: finder.matchCase, size: 28))
+            .buttonStyle(IconButtonStyle(isOn: finder.matchCase, size: 30, circular: true))
             .help(tr("区分大小写", "Match case"))
             Button { finder.previous() } label: { Label(tr("上一个", "Previous"), systemImage: "chevron.up") }
-                .buttonStyle(IconButtonStyle(size: 28))
+                .buttonStyle(IconButtonStyle(size: 30, circular: true))
                 .disabled(finder.matches.isEmpty)
                 .help(tr("上一个", "Previous match") + " ⇧⌘G")
             Button { finder.next() } label: { Label(tr("下一个", "Next"), systemImage: "chevron.down") }
-                .buttonStyle(IconButtonStyle(size: 28))
+                .buttonStyle(IconButtonStyle(size: 30, circular: true))
                 .disabled(finder.matches.isEmpty)
                 .help(tr("下一个", "Next match") + " ⌘G")
             Button { finder.close() } label: { Label(tr("关闭", "Close"), systemImage: "xmark") }
-                .buttonStyle(IconButtonStyle(size: 28))
+                .buttonStyle(IconButtonStyle(size: 30, circular: true))
                 .help(tr("关闭搜索", "Close search") + " ⎋")
         }
         .labelStyle(.iconOnly)

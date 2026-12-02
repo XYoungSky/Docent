@@ -70,15 +70,18 @@ extension Color {
 struct IconButtonStyle: ButtonStyle {
     var isOn = false
     var size: CGFloat = 28
+    /// 圆形底：放在胶囊形的工具条里（批注、查找、录音）时用，和工具条两头的圆弧一致。
+    var circular = false
 
     func makeBody(configuration: Configuration) -> some View {
-        IconButtonBody(configuration: configuration, isOn: isOn, size: size)
+        IconButtonBody(configuration: configuration, isOn: isOn, size: size, circular: circular)
     }
 
     private struct IconButtonBody: View {
         let configuration: ButtonStyleConfiguration
         let isOn: Bool
         let size: CGFloat
+        let circular: Bool
         @Environment(\.isEnabled) private var isEnabled
         @ViewState private var hovering = false
 
@@ -89,7 +92,7 @@ struct IconButtonStyle: ButtonStyle {
                 .foregroundStyle(isOn ? Theme.accent : (hovering ? Theme.text : Theme.text2))
                 .frame(width: size, height: size)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: circular ? size / 2 : 7, style: circular ? .circular : .continuous)
                         .fill(configuration.isPressed ? Theme.selected : (hovering || isOn ? Theme.hover : .clear))
                 )
                 .scaleEffect(configuration.isPressed ? 0.92 : 1)

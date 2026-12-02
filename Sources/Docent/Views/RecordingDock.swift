@@ -130,7 +130,7 @@ private struct RecordingCapsule: View {
                 .help(tr("继续录音", "Resume recording"))
             } else {
                 Button { lectures.pause() } label: { Label(tr("暂停", "Pause"), systemImage: "pause") }
-                    .buttonStyle(IconButtonStyle(size: 30))
+                    .buttonStyle(IconButtonStyle(size: 30, circular: true))
                     .help(tr("暂停录音", "Pause recording"))
             }
             Button { lectures.stop() } label: {
@@ -140,18 +140,18 @@ private struct RecordingCapsule: View {
                     Image(systemName: "stop.fill").foregroundStyle(Theme.danger)
                 }
             }
-            .buttonStyle(IconButtonStyle(size: 30))
+            .buttonStyle(IconButtonStyle(size: 30, circular: true))
             .help(tr("停止并保存", "Stop and save") + ShortcutStore.shared.hint(.record))
             separator
             Button { lectures.showsCaptions.toggle() } label: {
                 Label(tr("实时字幕", "Live captions"), systemImage: "captions.bubble")
             }
-            .buttonStyle(IconButtonStyle(isOn: lectures.showsCaptions, size: 30))
+            .buttonStyle(IconButtonStyle(isOn: lectures.showsCaptions, size: 30, circular: true))
             .help(lectures.showsCaptions ? tr("隐藏实时字幕", "Hide live captions") : tr("显示实时字幕", "Show live captions"))
             Button { RecordingsWindow.shared.show(select: recorder.recording?.id) } label: {
                 Label(tr("课堂录音", "Lectures"), systemImage: "list.bullet.rectangle")
             }
-            .buttonStyle(IconButtonStyle(size: 30))
+            .buttonStyle(IconButtonStyle(size: 30, circular: true))
             .help(tr("打开「课堂录音」", "Open Lectures") + ShortcutStore.shared.hint(.recordings))
         }
         .padding(.trailing, 4)

@@ -27,7 +27,7 @@ struct MarkupToolbar: View {
                     .transition(.opacity)
             }
             separator
-            PopMenuButton(style: IconButtonStyle(size: 30), items: saveItems) {
+            PopMenuButton(style: IconButtonStyle(size: 30, circular: true), items: saveItems) {
                 Label(tr("保存", "Save"), systemImage: "square.and.arrow.down")
             }
             .overlay(alignment: .topTrailing) {
@@ -42,7 +42,7 @@ struct MarkupToolbar: View {
             } label: {
                 Label(tr("关闭批注工具条", "Close Markup Toolbar"), systemImage: "xmark")
             }
-            .buttonStyle(IconButtonStyle(size: 30))
+            .buttonStyle(IconButtonStyle(size: 30, circular: true))
             .help(tr("关闭批注工具条", "Close markup toolbar") + ShortcutStore.shared.hint(.toggleMarkup))
         }
         .padding(.horizontal, 4)
@@ -59,7 +59,7 @@ struct MarkupToolbar: View {
         } label: {
             Label(value.title, systemImage: value.symbol)
         }
-        .buttonStyle(IconButtonStyle(isOn: markup.tool == value, size: 30))
+        .buttonStyle(IconButtonStyle(isOn: markup.tool == value, size: 30, circular: true))
         .help(toolHelp(value))
     }
 
