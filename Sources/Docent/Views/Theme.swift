@@ -40,34 +40,66 @@ enum Motion {
     /// 按下反馈。
     static let press: Animation = .easeOut(duration: 0.08)
     /// 浮动工具条、提示的出现和收起：带一点弹性，像系统的弹出面板。
-    static var pop: Animation? { reduced ? nil : .spring(response: 0.3, dampingFraction: 0.86) }
-    /// 被换掉、被删掉的内容很快淡出，不和补上来的内容叠在一起。
-    static var fadeOut: Animation? { reduced ? nil : .easeOut(duration: 0.1) }
-    /// 新内容稍等一下再淡入：等旧的淡出、周围的内容让开位置。
-    static var fadeIn: Animation? { reduced ? nil : .easeOut(duration: 0.2).delay(0.08) }
+    static var pop: Animation? { reduced ? nil : .spring(response: 0.34, dampingFraction: 0.78) }
+    /// 整页切换（设置的分区、侧边栏的页签、录音条和提示互换）：不回弹的弹簧，开头快、收尾柔和。
+    static var page: Animation? { reduced ? nil : .smooth(duration: 0.34) }
+    /// 列表里插入的一行：和周围的行一起让位，稍晚一点点开始淡入，免得先叠在补位的行上。
+    static var rowIn: Animation? { reduced ? nil : .smooth(duration: 0.3).delay(0.04) }
+    /// 列表里删掉的一行：比补位的行快一些淡出。
+    static var rowOut: Animation? { reduced ? nil : .smooth(duration: 0.2) }
 }
 
 extension AnyTransition {
-    /// 浮在内容上的工具条和提示（批注工具条、搜索条、识别进度）：淡入，并从稍小放大到原样。
-    /// 不用 `move(edge:)`：它会从容器边上一路滑进来，越过顶栏。`edge` 是工具条贴着的那一边。
+    /// 浮在内容上的工具条和提示（批注工具条、搜索条、识别进度）：从贴着的那一边略微落下（升起），同时放大、淡入；
+    /// 收起时原路返回。不用 `move(edge:)`：它会从容器边上一路滑进来，越过顶栏。
     static func pop(_ edge: VerticalEdge) -> AnyTransition {
         .opacity
-            .combined(with: .scale(scale: 0.96, anchor: edge == .top ? .top : .bottom))
-            .combined(with: .offset(y: edge == .top ? -6 : 6))
+            .combined(with: .scale(scale: 0.92, anchor: edge == .top ? .top : .bottom))
+            .combined(with: .offset(y: edge == .top ? -10 : 10))
             .animation(Motion.pop)
     }
 
-    /// 列表、设置卡片里插入或删掉的一行：删的先很快淡出，下面的再补上；插入的等下面让开位置再淡入。
-    /// 只用 `.opacity` 时，补位的行会从正在淡出（淡入）的行上滑过，两行的字叠在一起。
+    /// 列表、设置卡片里插入或删掉的一行：插入时从上一行底下略微落下并淡入，删除时略微收起并淡出，
+    /// 和周围让位、补位的行同时进行。
     static var row: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(Motion.fadeIn), removal: .opacity.animation(Motion.fadeOut))
+        .asymmetric(insertion: .opacity.combined(with: .offset(y: -8)).animation(Motion.rowIn),
+                    removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)).animation(Motion.rowOut))
     }
 
-    /// 整块内容换成另一块（设置的分区、侧边栏的页签、录音条和提示）：旧的很快淡出，新的随后淡入并略微上移。
-    /// 新旧两块要放在 ZStack 里：在 VStack、ScrollView 里它们会上下排开，新的先出现在下面再跳上去。
+    /// 按方向切换的整页（设置的分区、侧边栏的页签）：新的一页从 `edge` 那边滑进来，旧的一页往反方向滑出，
+    /// 两页同时交叉淡入淡出，看得出是往哪边走。新旧两页要放在 ZStack 里，叠在原处。
+    static func page(from edge: Edge) -> AnyTransition {
+        .asymmetric(insertion: .opacity.combined(with: .offset(Self.shift(toward: edge))),
+                    removal: .opacity.combined(with: .offset(Self.shift(toward: edge.opposite))))
+            .animation(Motion.page)
+    }
+
+    /// 原地换成另一块（录音条换成提示）：交叉淡入淡出，新的从略小放大到原样，旧的略微缩小。
     static var swap: AnyTransition {
-        .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)).animation(Motion.fadeIn),
-                    removal: .opacity.animation(Motion.fadeOut))
+        .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)),
+                    removal: .opacity.combined(with: .scale(scale: 0.96)))
+            .animation(Motion.page)
+    }
+
+    private static func shift(toward edge: Edge) -> CGSize {
+        let distance: CGFloat = 16
+        switch edge {
+        case .top: return CGSize(width: 0, height: -distance)
+        case .bottom: return CGSize(width: 0, height: distance)
+        case .leading: return CGSize(width: -distance, height: 0)
+        case .trailing: return CGSize(width: distance, height: 0)
+        }
+    }
+}
+
+extension Edge {
+    var opposite: Edge {
+        switch self {
+        case .top: .bottom
+        case .bottom: .top
+        case .leading: .trailing
+        case .trailing: .leading
+        }
     }
 }
 
@@ -102,9 +134,12 @@ struct IconButtonStyle: ButtonStyle {
     var size: CGFloat = 28
     /// 圆形底：放在胶囊形的工具条里（批注、查找、录音）时用，和工具条两头的圆弧一致。
     var circular = false
+    /// 选中时不画底色：由外面一个会滑动的底色表示选中（批注工具条的工具）。
+    var showsOnBackground = true
 
     func makeBody(configuration: Configuration) -> some View {
-        IconButtonBody(configuration: configuration, isOn: isOn, size: size, circular: circular)
+        IconButtonBody(configuration: configuration, isOn: isOn, size: size, circular: circular,
+                       showsOnBackground: showsOnBackground)
     }
 
     private struct IconButtonBody: View {
@@ -112,6 +147,7 @@ struct IconButtonStyle: ButtonStyle {
         let isOn: Bool
         let size: CGFloat
         let circular: Bool
+        let showsOnBackground: Bool
         @Environment(\.isEnabled) private var isEnabled
         @ViewState private var hovering = false
 
@@ -123,7 +159,7 @@ struct IconButtonStyle: ButtonStyle {
                 .frame(width: size, height: size)
                 .background(
                     RoundedRectangle(cornerRadius: circular ? size / 2 : 7, style: circular ? .circular : .continuous)
-                        .fill(configuration.isPressed ? Theme.selected : (hovering || isOn ? Theme.hover : .clear))
+                        .fill(configuration.isPressed ? Theme.selected : ((isOn ? showsOnBackground : hovering) ? Theme.hover : .clear))
                 )
                 .scaleEffect(configuration.isPressed ? 0.92 : 1)
                 .opacity(isEnabled ? 1 : 0.35)

@@ -4,6 +4,8 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
     let onCollapse: () -> Void
     @AppStorage(PanelKeys.sidebarMode) private var mode: SidebarMode = .files
+    /// 新的页签内容从哪边进来：往右切时从右边，往左切时从左边。
+    @ViewState private var modeEdge: Edge = .trailing
     @ViewState private var query = ""
     @ViewState private var expanded: Set<URL> = []
     @ViewState private var expandedRoot: URL?
@@ -25,23 +27,25 @@ struct SidebarView: View {
             .frame(height: Theme.barHeight)
             .background(WindowDragArea())
 
-            SegmentedPicker(selection: $mode, options: SidebarMode.allCases.map { ($0, $0.title) }, fills: true)
+            SegmentedPicker(selection: Binding(get: { mode }, set: switchMode),
+                            options: SidebarMode.allCases.map { ($0, $0.title) }, fills: true)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
 
-            // 新旧两页叠在原处交替淡出淡入；放在 VStack 里时会上下排开，新的一页先出现在下面再跳上去
+            // 新旧两页叠在原处，一页滑出、一页滑入；放在 VStack 里时会上下排开，新的一页先出现在下面再跳上去
             ZStack(alignment: .top) {
-                switch mode {
-                case .files:
-                    VStack(spacing: 0) { files(library) }
-                        .transition(.swap)
-                case .pages, .outline:
-                    deckContent
-                        .id(mode)
-                        .transition(.swap)
+                VStack(spacing: 0) {
+                    switch mode {
+                    case .files: files(library)
+                    case .pages, .outline: deckContent
+                    }
                 }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .id(mode)
+                .transition(.page(from: modeEdge))
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            .clipped()
 
             footer
         }
@@ -56,6 +60,16 @@ struct SidebarView: View {
         .onChange(of: model.selectedFile) { revealSelection() }
     }
 
+    private func switchMode(_ value: SidebarMode) {
+        guard value != mode else { return }
+        let order = SidebarMode.allCases
+        modeEdge = (order.firstIndex(of: value) ?? 0) > (order.firstIndex(of: mode) ?? 0) ? .trailing : .leading
+        // 先换方向，下一轮再换页签：移除旧内容时用的是它上一次渲染时带的过渡
+        DispatchQueue.main.async {
+            withAnimation(Motion.snappy) { mode = value }
+        }
+    }
+
     /// 「页面」「目录」：跟着当前课件；没有打开课件时给个提示。
     @ViewBuilder
     private var deckContent: some View {
@@ -65,7 +79,7 @@ struct SidebarView: View {
             }
             // 换课件时整个换掉，滚动位置、缩略图都重新来
             .id(reader.sourceURL)
-            .transition(.swap)
+            .transition(.opacity.animation(Motion.page))
         } else {
             Text(mode == .pages ? tr("打开课件后，这里显示每一页", "Open a deck to see its pages here")
                  : tr("打开课件后，这里显示它的目录", "Open a deck to see its outline here"))

@@ -80,18 +80,21 @@ struct SettingsView: View {
     private var router: SettingsRouter { SettingsRouter.shared }
     private var section: SettingsSection { router.section }
     @Namespace private var selection
+    /// 新的一页从哪边进来：往下选分区时从下面，往上时从上面。
+    @ViewState private var direction: Edge = .bottom
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
             Rectangle().fill(Theme.border).frame(width: 1)
             // 每个分区一个 ScrollView，换分区时整个换掉：新的从顶部开始，不沿用上一页的滚动位置；
-            // 放在 ZStack 里，新旧两页叠在原处交替淡出淡入
+            // 放在 ZStack 里，新旧两页叠在原处，一页滑出、一页滑入
             ZStack(alignment: .top) {
                 page
                     .id(section)
-                    .transition(.swap)
+                    .transition(.page(from: direction))
             }
+            .clipped()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.panel)
         }
@@ -99,6 +102,18 @@ struct SettingsView: View {
         .ignoresSafeArea()
         .onChange(of: section) { ShortcutStore.shared.endRecording() }
         .onDisappear { ShortcutStore.shared.endRecording() }
+    }
+
+    private func select(_ item: SettingsSection) {
+        guard item != section else { return }
+        let order = SettingsSection.visible
+        let forward = (order.firstIndex(of: item) ?? 0) > (order.firstIndex(of: section) ?? 0)
+        // 先换方向，下一轮再换分区：SwiftUI 移除旧的一页时，用的是它上一次渲染时带的过渡，
+        // 同一轮里改方向，旧的一页还会按上次的方向滑出
+        direction = forward ? .bottom : .top
+        DispatchQueue.main.async {
+            withAnimation(Motion.snappy) { router.section = item }
+        }
     }
 
     private var page: some View {
@@ -132,9 +147,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 2) {
             Color.clear.frame(height: 48)
             ForEach(SettingsSection.visible) { item in
-                SectionButton(section: item, selected: section == item, namespace: selection) {
-                    withAnimation(Motion.snappy) { router.section = item }
-                }
+                SectionButton(section: item, selected: section == item, namespace: selection) { select(item) }
             }
             Spacer()
             Text("\(AppInfo.name) \(AppInfo.version)")

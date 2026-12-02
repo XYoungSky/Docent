@@ -8,6 +8,7 @@ import SwiftUI
 struct MarkupToolbar: View {
     @Environment(AppModel.self) private var model
     let markup: MarkupController
+    @Namespace private var indicator
 
     var body: some View {
         HStack(spacing: 2) {
@@ -51,7 +52,8 @@ struct MarkupToolbar: View {
         .background(Capsule().fill(Theme.surface))
         .overlay(Capsule().strokeBorder(Theme.border))
         .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
-        .animation(Motion.content, value: markup.tool)
+        // 换工具时：选中的底色滑到新工具上，颜色圆点换成这个工具的颜色
+        .animation(Motion.snappy, value: markup.tool)
     }
 
     private func tool(_ value: MarkupController.Tool) -> some View {
@@ -60,7 +62,14 @@ struct MarkupToolbar: View {
         } label: {
             Label(value.title, systemImage: value.symbol)
         }
-        .buttonStyle(IconButtonStyle(isOn: markup.tool == value, size: 30, circular: true))
+        .buttonStyle(IconButtonStyle(isOn: markup.tool == value, size: 30, circular: true, showsOnBackground: false))
+        .background {
+            if markup.tool == value {
+                Circle()
+                    .fill(Theme.accent.opacity(0.13))
+                    .matchedGeometryEffect(id: "tool", in: indicator)
+            }
+        }
         .help(toolHelp(value))
     }
 
@@ -117,11 +126,15 @@ struct ColorSwatches: View {
         CGFloat(count) * 24 + CGFloat(max(count - 1, 0)) * 3
     }
 
+    @Namespace private var ring
+
     var body: some View {
         HStack(spacing: 3) {
             ForEach(MarkupColor.palette(for: kind)) { color in
-                Swatch(color: Color(nsColor: NSColor(markupHex: color.hex(for: kind)) ?? .gray), isOn: color == selected) {
-                    pick(color)
+                Swatch(color: Color(nsColor: NSColor(markupHex: color.hex(for: kind)) ?? .gray), isOn: color == selected,
+                       ring: ring) {
+                    // 选中的圈滑到新颜色上
+                    withAnimation(Motion.snappy) { pick(color) }
                 }
                 .help(color.title)
             }
@@ -131,6 +144,7 @@ struct ColorSwatches: View {
     private struct Swatch: View {
         let color: Color
         let isOn: Bool
+        let ring: Namespace.ID
         let action: () -> Void
         @ViewState private var hovering = false
 
@@ -141,7 +155,13 @@ struct ColorSwatches: View {
                     .overlay(Circle().strokeBorder(.black.opacity(0.12)))
                     .frame(width: 14, height: 14)
                     .padding(3)
-                    .overlay(Circle().strokeBorder(isOn ? Theme.accent : .clear, lineWidth: 1.5))
+                    .overlay {
+                        if isOn {
+                            Circle()
+                                .strokeBorder(Theme.accent, lineWidth: 1.5)
+                                .matchedGeometryEffect(id: "ring", in: ring)
+                        }
+                    }
                     .scaleEffect(hovering && !isOn ? 1.12 : 1)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
@@ -149,7 +169,6 @@ struct ColorSwatches: View {
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
             .animation(Motion.hover, value: hovering)
-            .animation(Motion.hover, value: isOn)
         }
     }
 }
@@ -182,12 +201,9 @@ struct MarkupOverlay: View {
                                 .id("text-" + (editing.id ?? "new"))
                         }
                     } else if let selected = markup.selected {
-                        // 选中框和工具条按批注区分：点另一个批注时，旧的原地淡出、新的原地出现，不从一处滑到另一处
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .strokeBorder(Theme.accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                            .frame(width: anchor.width + 6, height: anchor.height + 6)
-                            .position(x: anchor.midX, y: anchor.midY)
-                            .allowsHitTesting(false)
+                        // 选中框和工具条按批注区分：点另一个批注时，旧的原地淡出，新的在新批注上收拢出现，
+                        // 不从一处滑过整页到另一处
+                        SelectionOutline(rect: anchor)
                             .id("outline-" + selected.id)
                             .transition(.opacity)
                         FloatingBar(rect: anchor, container: geometry.size, width: 300) {
@@ -402,5 +418,22 @@ private struct CommentBadge: View {
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
         .help(text)
+    }
+}
+
+/// 选中批注的虚线框：出现时从外面略大一圈收拢到批注上，像系统的焦点环。
+private struct SelectionOutline: View {
+    let rect: CGRect
+    @ViewState private var settled = false
+
+    var body: some View {
+        let inset: CGFloat = settled ? 3 : 10
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
+            .strokeBorder(Theme.accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            .frame(width: rect.width + inset * 2, height: rect.height + inset * 2)
+            .position(x: rect.midX, y: rect.midY)
+            .opacity(settled ? 1 : 0)
+            .allowsHitTesting(false)
+            .onAppear { withAnimation(Motion.pop) { settled = true } }
     }
 }
