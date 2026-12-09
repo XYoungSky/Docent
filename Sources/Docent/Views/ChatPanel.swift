@@ -123,7 +123,8 @@ private struct ModelMenu: View {
             return items
         } label: {
             HStack(spacing: 4) {
-                Text(settings.effectiveModel.isEmpty ? tr("选择模型", "Choose model") : settings.effectiveModel)
+                Text(!settings.effectiveModel.isEmpty ? settings.effectiveModel
+                     : settings.activeProvider.kind.isCodex ? tr("默认模型", "Default model") : tr("选择模型", "Choose model"))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Theme.text3)

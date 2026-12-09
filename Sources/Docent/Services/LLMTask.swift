@@ -69,7 +69,7 @@ struct LLMTask: Sendable {
     ///   - task: 统计归到哪类任务。
     @MainActor
     func run(stats: StatsStore, deck: String, task: ModelTask) async throws -> Output {
-        try await run(events: OpenAIClient.stream(config: config, body: body)) { usage in
+        try await run(events: ModelAPI.stream(config: config, body: body)) { usage in
             stats.recordReply(deck: deck, page: nil, model: config.model, kind: .housekeeping, task: task, usage: usage, at: Date())
         }
     }

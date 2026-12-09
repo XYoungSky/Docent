@@ -93,8 +93,9 @@ enum ChatRecovery {
         guard !reply.content.isEmpty else { return }
         if attempt.guessedNoVision { settings.markNoVision(config.model) }
         if attempt.guessedNoMaxTokens { settings.updateQuirks(config.providerID, config.model) { $0.maxOutput = 0 } }
-        // 截图的 token 数各家算法差别很大，只用不带截图的请求来校准
-        if let request, !request.sentImage, let usage = reply.usage {
+        // 截图的 token 数各家算法差别很大，只用不带截图的请求来校准。
+        // Codex CLI 的用量里还有它自带的几千 token，和课件长短无关，按比例校准会越校越偏，不校准
+        if let request, !request.sentImage, !config.kind.isCodex, let usage = reply.usage {
             settings.calibrate(config.providerID, config.model, actual: usage.prompt, estimate: request.estimatedTokens)
         }
     }

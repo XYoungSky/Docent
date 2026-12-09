@@ -320,7 +320,7 @@ final class ChatController {
                 guard let self else { return }
                 let request = try await self.prepare(questionID: questionID, replyID: id, page: page, config: config, attempt: attempt)
                 prepared = request
-                for try await event in OpenAIClient.stream(config: config, body: request.body) {
+                for try await event in ModelAPI.stream(config: config, body: request.body) {
                     self.apply(event, to: id)
                 }
             } catch {

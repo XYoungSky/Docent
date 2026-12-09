@@ -80,7 +80,8 @@ private struct TaskModelRow: View {
     }
 
     private var chatSummary: String {
-        let model = settings.effectiveModel.isEmpty ? tr("未选择模型", "No model") : settings.effectiveModel
+        let model = !settings.effectiveModel.isEmpty ? settings.effectiveModel
+            : settings.activeProvider.kind.isCodex ? tr("Codex 默认模型", "Codex default model") : tr("未选择模型", "No model")
         return settings.activeProvider.name + " · " + model
     }
 
@@ -312,7 +313,7 @@ private struct ProviderRow: View {
 
     private var detail: String {
         var parts = [provider.summary.isEmpty ? tr("未填写地址", "No URL") : provider.summary]
-        if !provider.hasKey && !OpenAIClient.isLocal(provider.baseURL) { parts.append(tr("未设置 Key", "No key")) }
+        if !provider.kind.isCodex && !provider.hasKey && !OpenAIClient.isLocal(provider.baseURL) { parts.append(tr("未设置 Key", "No key")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -324,29 +325,39 @@ private struct ProviderEditor: View {
     @ViewState private var testState: TestState = .idle
 
     enum TestState: Equatable {
-        case idle, testing, success(Int), reachable, failure(String)
+        case idle, testing, success(Int, String?), reachable, failure(String)
     }
 
     var body: some View {
         @Bindable var settings = settings
         let providerID = settings.activeProviderID
-        let kimiKeyMismatch = OpenAIClient.isKimiCodeKey(keyDraft) && !OpenAIClient.isKimiCode(settings.baseURL)
+        let isCodex = settings.activeProvider.kind.isCodex
+        let kimiKeyMismatch = !isCodex && OpenAIClient.isKimiCodeKey(keyDraft) && !OpenAIClient.isKimiCode(settings.baseURL)
         VStack(alignment: .leading, spacing: 22) {
             SettingsCard {
                 SettingsRow(title: tr("名称", "Name")) {
                     ThemedField(text: $settings.activeProvider.name, placeholder: tr("服务商名称", "Provider name"))
                         .frame(width: 300)
                 }
-                SettingsRow(title: tr("API 地址", "Base URL")) {
-                    ThemedField(text: $settings.baseURL, placeholder: AppSettings.defaultBaseURL, monospaced: true)
-                        .frame(width: 300)
-                }
-                ProviderKindRow()
-                SettingsRow(title: "API Key", help: keyHelp) {
-                    ThemedField(text: $keyDraft, placeholder: OpenAIClient.isLocal(settings.baseURL) ? tr("本机服务可留空", "Optional for local servers") : "sk-…",
-                                secure: true, monospaced: true)
-                        .frame(width: 300)
-                        .onChange(of: keyDraft) { _, value in settings.setAPIKey(value, for: providerID) }
+                if isCodex {
+                    // Codex CLI 没有地址和 Key：用本机已登录的 CLI，这里只能指定程序在哪
+                    SettingsRow(title: tr("Codex 程序", "Codex program"), help: codexHelp) {
+                        ThemedField(text: $settings.activeProvider.baseURL, placeholder: tr("留空自动查找", "Leave empty to find it automatically"),
+                                    monospaced: true)
+                            .frame(width: 300)
+                    }
+                } else {
+                    SettingsRow(title: tr("API 地址", "Base URL")) {
+                        ThemedField(text: $settings.baseURL, placeholder: AppSettings.defaultBaseURL, monospaced: true)
+                            .frame(width: 300)
+                    }
+                    ProviderKindRow()
+                    SettingsRow(title: "API Key", help: keyHelp) {
+                        ThemedField(text: $keyDraft, placeholder: OpenAIClient.isLocal(settings.baseURL) ? tr("本机服务可留空", "Optional for local servers") : "sk-…",
+                                    secure: true, monospaced: true)
+                            .frame(width: 300)
+                            .onChange(of: keyDraft) { _, value in settings.setAPIKey(value, for: providerID) }
+                    }
                 }
                 // Kimi Code 会员的 Key 填在了别的地址（常见于开放平台 api.moonshot.cn），请求会返回 401
                 if kimiKeyMismatch {
@@ -361,7 +372,9 @@ private struct ProviderEditor: View {
                 }
                 SettingsRow(title: tr("模型", "Model"), help: modelHelp) {
                     HStack(spacing: 6) {
-                        ThemedField(text: $settings.model, placeholder: tr("输入或选择模型", "Enter or choose a model"), monospaced: true)
+                        ThemedField(text: $settings.model,
+                                    placeholder: isCodex ? tr("留空用 Codex 的默认模型", "Empty uses Codex's default") : tr("输入或选择模型", "Enter or choose a model"),
+                                    monospaced: true)
                         PopMenuButton(trailing: true, style: IconButtonStyle(size: 30)) {
                             settings.modelMenuChoices.map { name in
                                 PopMenuItem(name, shortcut: settings.priceLabel(providerID, name), checked: name == settings.effectiveModel,
@@ -440,6 +453,12 @@ private struct ProviderEditor: View {
         }
     }
 
+    /// Codex CLI 是什么、怎么准备：悬停「Codex 程序」旁的 ⓘ 时显示。
+    private var codexHelp: String {
+        tr("使用本机已登录的 Codex CLI，消耗 ChatGPT 订阅里的 Codex 额度，不需要 API Key。先在终端运行 codex login 登录。\n\(AppInfo.name) 会关掉 Codex 的全部工具，只让它回答问题，不会执行命令或读写文件；会话不保存在 Codex 里。\n装在常见位置（Homebrew、npm）时会自动找到，其他位置请填写 codex 的完整路径。",
+           "Uses the Codex CLI signed in on this Mac and draws on the Codex allowance of your ChatGPT plan; no API key needed. Run codex login in Terminal first.\n\(AppInfo.name) turns off all of Codex's tools so it only answers questions and never runs commands or touches files; sessions aren't saved in Codex.\nCommon install locations (Homebrew, npm) are found automatically; otherwise enter the full path to codex.")
+    }
+
     private var modelHelp: String? {
         guard settings.activeProvider.kind == .openRouter else { return nil }
         return tr("模型名带服务商前缀，如 anthropic/…、openai/…。测试连接后可在菜单中输入搜索；右侧为每百万 token 的输入 / 输出价格（美元）。",
@@ -461,7 +480,8 @@ private struct ProviderEditor: View {
         switch testState {
         case .idle: nil
         case .testing: nil
-        case .success(let count): tr("连接成功，共 \(count) 个模型", "Connected · \(count) models")
+        case .success(let count, let detail):
+            tr("连接成功，共 \(count) 个模型", "Connected · \(count) models") + (detail.map { tr("（\($0)）", " (\($0))") } ?? "")
         case .reachable: tr("连接成功（接口未提供模型列表）", "Connected (no model list)")
         case .failure(let message): message
         }
@@ -476,14 +496,18 @@ private struct ProviderEditor: View {
         settings.setAPIKey(keyDraft, for: providerID)
         withAnimation(Motion.content) { testState = .testing }
         do {
-            switch try await OpenAIClient.testConnection(config: settings.connection) {
+            switch try await ModelAPI.testConnection(config: settings.connection) {
             case .models(let list):
                 settings.updateProvider(providerID) {
                     $0.fetchedModels = list.names
                     $0.detectedContextWindows = list.windows
                     $0.modelInfo = list.infos
+                    // 还没选模型时选上服务商推荐的（Codex CLI 的默认模型），回答下方才显示得出模型名
+                    if $0.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let preferred = list.preferred {
+                        $0.model = preferred
+                    }
                 }
-                withAnimation(Motion.content) { testState = .success(list.names.count) }
+                withAnimation(Motion.content) { testState = .success(list.names.count, list.detail) }
             case .reachable:
                 withAnimation(Motion.content) { testState = .reachable }
             }
@@ -503,7 +527,7 @@ private struct ReasoningEffortRow: View {
         let options = kind.reasoningEfforts
         // 改过接口类型后，保存的值可能不在新的选项里：显示为“默认”（请求里也不会发送）
         let current = options.contains(settings.activeProvider.reasoningEffort) ? settings.activeProvider.reasoningEffort : .auto
-        let help = kind == .openRouter
+        let help = kind == .openRouter || kind == .codex
             ? tr("各模型支持的强度不同；对必须思考的模型，“关闭”无效。", "Models support different levels; Off has no effect on models that always reason.")
             : nil
         SettingsRow(title: tr("思考强度", "Thinking effort"), detail: tr("越高越准确，响应越慢、费用越高", "Higher is more accurate, slower and costlier"), help: help) {
@@ -540,7 +564,7 @@ private struct ProviderKindRow: View {
                     help: tr("决定是否发送深度思考、思考强度等专有参数。通过代理访问时，请按实际服务选择。",
                              "Determines whether provider-specific options such as thinking are sent. Behind a proxy, choose the actual service.")) {
             PopMenuButton(trailing: true, style: OutlineButtonStyle()) {
-                ProviderPreset.allCases.map { preset in
+                ProviderPreset.httpCases.map { preset in
                     PopMenuItem(preset.menuTitle, checked: preset == kind) { settings.activeProvider.kind = preset }
                 }
             } label: {

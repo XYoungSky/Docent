@@ -28,6 +28,8 @@ struct ConnectionConfig: Sendable {
         case .kimiCode: 300
         // 上游各家不同；Claude、OpenAI 的默认缓存都在 5 分钟左右
         case .openRouter: 300
+        // ChatGPT 的缓存和 OpenAI 接口差不多，几分钟没用就可能过期
+        case .codex: 300
         case .deepSeek: nil
         case .custom: OpenAIClient.isOpenAI(baseURL) ? 300 : nil
         }
@@ -295,12 +297,12 @@ final class AppSettings {
 
     // MARK: - API Key
 
-    /// 当前服务商是否可以发请求：有 Key，或者是不需要 Key 的本机 / 局域网服务（Ollama、LM Studio 等）。
+    /// 当前服务商是否可以发请求：有 Key，或者是不需要 Key 的本机 / 局域网服务（Ollama、LM Studio 等）、本机的 Codex CLI。
     var hasAPIKey: Bool { hasKey(for: activeProviderID) }
 
     func hasKey(for id: UUID) -> Bool {
         guard let provider = providers.first(where: { $0.id == id }) else { return false }
-        return provider.hasKey || environmentKey != nil || OpenAIClient.isLocal(provider.baseURL)
+        return provider.kind.isCodex || provider.hasKey || environmentKey != nil || OpenAIClient.isLocal(provider.baseURL)
     }
 
     /// 这个任务用的服务商可以发请求。
@@ -414,7 +416,17 @@ final class AppSettings {
     var contextTokenBudget: Int { contextTokenBudget(activeProviderID, effectiveModel) }
 
     func contextTokenBudget(_ providerID: UUID, _ model: String) -> Int {
-        Int(Double(contextWindow(providerID, model)) * contextBudgetPercent)
+        let budget = Int(Double(contextWindow(providerID, model)) * contextBudgetPercent)
+        let overhead = fixedOverhead(providerID)
+        return overhead == 0 ? budget : max(4_000, budget - overhead)
+    }
+
+    /// Codex CLI 每次请求自带的 token（工具定义、权限说明、环境信息），锁定工具后实测约 6k，按 7k 留出。
+    /// 只取决于服务商，不随对话变化，系统提示里课件的摘取范围因此保持稳定（硬性原则 3）。
+    static let codexOverhead = 7_000
+
+    private func fixedOverhead(_ providerID: UUID) -> Int {
+        providers.first { $0.id == providerID }?.kind.isCodex == true ? Self.codexOverhead : 0
     }
 
     /// 一次性调用（路线图大纲、录音整理）一次请求能放多少 token 的输入：上下文窗口 × 设置的比例，
@@ -422,7 +434,8 @@ final class AppSettings {
     /// 估算偏低的模型按校准系数缩小，让实际用量仍落在设置的比例内。
     func inputBudget(_ config: ConnectionConfig, maxOutput: Int, overhead: Int, floor: Int) -> Int {
         let window = Double(contextWindow(config.providerID, config.model)) / (quirks(config.providerID, config.model).tokenScale ?? 1)
-        return max(floor, Int(window * contextBudgetPercent) - min(maxOutput, Int(window) / 4) - overhead)
+        return max(floor, Int(window * contextBudgetPercent) - min(maxOutput, Int(window) / 4) - overhead
+                   - fixedOverhead(config.providerID))
     }
 
     /// “讲解与提问”的连接：正在使用的服务商和 AI 面板里选的模型。

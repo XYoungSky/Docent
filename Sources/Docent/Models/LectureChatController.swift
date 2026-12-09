@@ -30,7 +30,7 @@ final class LectureChatController {
     @ObservationIgnored var onOpenPage: ((String, Int) -> Void)?
     /// 发请求（测试时换成假的）。
     @ObservationIgnored var transport: (ConnectionConfig, Data) -> AsyncThrowingStream<StreamEvent, Error> = { config, body in
-        OpenAIClient.stream(config: config, body: body)
+        ModelAPI.stream(config: config, body: body)
     }
 
     @ObservationIgnored let settings: AppSettings

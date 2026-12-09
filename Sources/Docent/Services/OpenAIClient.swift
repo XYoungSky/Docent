@@ -125,6 +125,10 @@ struct ModelListing {
     var names: [String]
     var windows: [String: Int] = [:]
     var infos: [String: ModelInfo] = [:]
+    /// 服务商推荐的默认模型（Codex CLI 的 `isDefault`）；还没选模型时自动选上。
+    var preferred: String?
+    /// 测试连接成功后附加显示的说明（Codex CLI 的版本和订阅额度）。
+    var detail: String?
 }
 
 /// OpenAI 兼容的 Chat Completions 客户端（DeepSeek、Kimi、OpenAI、本地 Ollama 等均可）。

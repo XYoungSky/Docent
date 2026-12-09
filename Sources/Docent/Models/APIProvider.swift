@@ -1,6 +1,6 @@
 import Foundation
 
-/// 思考强度，对应 Kimi Code 的 `reasoning_effort`、OpenRouter 的 `reasoning.effort`。`auto` 表示不发送，由模型使用默认值。
+/// 思考强度，对应 Kimi Code 的 `reasoning_effort`、OpenRouter 的 `reasoning.effort`、Codex CLI 的 `effort`。`auto` 表示不发送，由模型使用默认值。
 /// 各服务商支持的取值不同，见 `ProviderPreset.reasoningEfforts`。
 enum ReasoningEffort: String, Codable, CaseIterable, Sendable {
     case auto, none, minimal, low, medium, high, xhigh, max
@@ -47,6 +47,7 @@ enum ReasoningEffort: String, Codable, CaseIterable, Sendable {
 struct APIProvider: Codable, Identifiable, Equatable, Sendable {
     var id: UUID
     var name: String
+    /// 接口地址。Codex CLI 没有地址，这里存手动填的程序路径（为空时自动查找）。
     var baseURL: String
     var model: String
     var fetchedModels: [String]
@@ -124,6 +125,9 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
 
     /// 列表中显示的副标题：主机名 · 模型。
     var summary: String {
+        if kind == .codex {
+            return ["Codex CLI", model.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         let host = URL(string: baseURL.contains("://") ? baseURL : "https://" + baseURL)?.host ?? baseURL
         return [host, model.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -193,9 +197,15 @@ struct ModelQuirks: Codable, Equatable, Sendable {
 
 /// 服务商模板，同时也是保存下来的接口类型：创建时预填名称和地址，并决定发送哪些专有参数。
 enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
-    case deepSeek, kimiCode, kimiPlatform, openRouter, custom
+    case deepSeek, kimiCode, kimiPlatform, openRouter, codex, custom
 
     var id: Self { self }
+
+    /// 本机的 Codex CLI（v2.4）：不走 HTTP，不要 Key，用用户在 Codex 里登录的 ChatGPT 订阅（`CodexHost`）。
+    var isCodex: Bool { self == .codex }
+
+    /// 「接口类型」菜单里的选项：都是 HTTP 接口。Codex CLI 不是一种 HTTP 接口，只能从模板添加。
+    static var httpCases: [ProviderPreset] { allCases.filter { !$0.isCodex } }
 
     /// 支持 DeepSeek 的 `thinking` 开关。
     var hasThinkingToggle: Bool { self == .deepSeek }
@@ -209,6 +219,8 @@ enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimiCode: [.auto, .low, .high, .max]
         // OpenRouter 文档列出的取值还有 minimal，只有少数模型支持，这里不提供
         case .openRouter: [.auto, .none, .low, .medium, .high, .xhigh, .max]
+        // Codex 的模型都支持 low 到 max（model/list 的 supportedReasoningEfforts，2026-12-08）
+        case .codex: [.auto, .low, .medium, .high, .xhigh, .max]
         default: []
         }
     }
@@ -225,6 +237,7 @@ enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimiCode: "Kimi Code"
         case .kimiPlatform: tr("Kimi 开放平台", "Kimi Platform")
         case .openRouter: "OpenRouter"
+        case .codex: "Codex CLI"
         case .custom: tr("自定义", "Custom")
         }
     }
@@ -236,6 +249,7 @@ enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimiCode: tr("Kimi Code（会员订阅）", "Kimi Code (membership)")
         case .kimiPlatform: tr("Kimi 开放平台（按量付费）", "Kimi Platform (pay-as-you-go)")
         case .openRouter: tr("OpenRouter（统一接入多家模型）", "OpenRouter (many providers, one key)")
+        case .codex: tr("Codex CLI（本机，用 ChatGPT 订阅）", "Codex CLI (local, uses your ChatGPT plan)")
         case .custom: tr("其他 OpenAI 兼容接口", "Other OpenAI-compatible API")
         }
     }
@@ -246,7 +260,7 @@ enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimiCode: "https://api.kimi.com/coding/v1"
         case .kimiPlatform: "https://api.moonshot.cn/v1"
         case .openRouter: "https://openrouter.ai/api/v1"
-        case .custom: ""
+        case .codex, .custom: ""
         }
     }
 
