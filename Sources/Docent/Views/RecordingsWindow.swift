@@ -14,6 +14,12 @@ final class RecordingsWindow: NSObject {
     private let player = RecordingPlayer()
     private var ticker: Timer?
     private let store = RecordingStore.shared
+    /// 分组折叠、列表收起只在网页载入后的第一次 setList 里带上，之后以网页为准：
+    /// 录音时每秒都会 setList，一直带着的话，网页刚改、这边还没收到时会被旧值改回去。
+    private var layoutSent = false
+
+    private static let collapsedGroupsKey = "recordings.collapsedGroups"
+    private static let listHiddenKey = "recordings.listHidden"
 
     private var lectures: LectureController? { AppModel.shared?.lectures }
 
@@ -85,7 +91,7 @@ final class RecordingsWindow: NSObject {
         let recordings = cache.recordings
         if selected == nil || !recordings.contains(where: { $0.id == selected }) { selected = recordings.first?.id }
         let elapsed = lectures?.recorder.elapsed
-        send("Recordings.setList", [
+        var payload: [String: Any] = [
             "lang": Localizer.shared.code,
             "selected": selected.map { $0 as Any } ?? NSNull(),
             // 空状态的提示里显示当前的录音快捷键（可以在设置里改，也可以清掉）
@@ -96,7 +102,13 @@ final class RecordingsWindow: NSObject {
                                               organized: cache.organized.contains(recording.id),
                                               progress: lectures?.importing[recording.id])
             },
-        ])
+        ]
+        if !layoutSent, isReady {
+            layoutSent = true
+            payload["collapsedGroups"] = UserDefaults.standard.stringArray(forKey: Self.collapsedGroupsKey) ?? []
+            payload["listHidden"] = UserDefaults.standard.bool(forKey: Self.listHiddenKey)
+        }
+        send("Recordings.setList", payload)
         return recordings
     }
 
@@ -148,7 +160,11 @@ final class RecordingsWindow: NSObject {
         switch type {
         case "ready":
             isReady = true
+            layoutSent = false
             reload()
+        case "layout":
+            if let groups = dict["collapsedGroups"] as? [String] { UserDefaults.standard.set(groups, forKey: Self.collapsedGroupsKey) }
+            if let hidden = dict["listHidden"] as? Bool { UserDefaults.standard.set(hidden, forKey: Self.listHiddenKey) }
         case "select":
             selected = id
             reload()

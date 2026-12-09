@@ -95,7 +95,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   flex-direction: column;
   background: var(--sidebar);
   border-right: 1px solid var(--hairline);
+  transition: margin-left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.24s ease;
 }
+
+/* 收起左侧列表：往左滑出，右边的内容跟着变宽 */
+body.list-hidden #sidebar { margin-left: -237px; opacity: 0; }
+body.no-slide #sidebar { transition: none; }
 
 .sidebar-head { padding: 18px 18px 8px; }
 .in-app .sidebar-head { padding-top: 44px; }
@@ -158,15 +163,33 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 
 .group {
-  margin: 14px 8px 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: calc(100% - 4px);
+  margin: 12px 2px 2px;
+  padding: 3px 6px 3px 4px;
+  border-radius: 6px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
+
+button.group:hover { background: var(--fill); color: var(--fg-2); }
+.group svg { flex: none; width: 10px; height: 10px; stroke-width: 1.8; transform: rotate(90deg); transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.group.folded svg { transform: none; }
+.group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 条数：折叠时一直显示，展开时悬停才显示 */
+.group-count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.15s ease; }
+.group.folded .group-count, button.group:hover .group-count { opacity: 1; }
+.group.none { padding-left: 6px; }
+
+#toggle-list { flex: none; margin-left: -6px; }
 
 .item {
   display: block;
