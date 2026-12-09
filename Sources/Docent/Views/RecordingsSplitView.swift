@@ -1,7 +1,8 @@
 import AppKit
 
 /// 「课堂录音」窗口的内容：左边是录音（网页），右边是可以收起的录音问答（v2.3）。
-/// 拖分隔条改问答的宽度，记在 UserDefaults；改窗口大小时问答保持宽度，录音那边跟着变。
+/// 拖分隔条改问答的宽度，记在 UserDefaults；改窗口大小时问答保持宽度，录音那边跟着变，
+/// 录音窄到最小宽度以后再缩问答（两边的最小宽度用约束表示，窗口的最小宽度是两者之和）。
 final class RecordingsSplitView: NSSplitView, NSSplitViewDelegate {
     static let listMinWidth: CGFloat = 560
     static let paneMinWidth: CGFloat = 320
@@ -17,6 +18,9 @@ final class RecordingsSplitView: NSSplitView, NSSplitViewDelegate {
         delegate = self
         addArrangedSubview(list)
         setHoldingPriority(.defaultLow, forSubviewAt: 0)
+        let minimum = list.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.listMinWidth)
+        minimum.priority = NSLayoutConstraint.Priority(999)
+        minimum.isActive = true
     }
 
     @available(*, unavailable)
@@ -37,6 +41,12 @@ final class RecordingsSplitView: NSSplitView, NSSplitViewDelegate {
         guard pane == nil else { return }
         let width = paneWidth
         pane = view
+        if view.constraints.first(where: { $0.identifier == "paneMinWidth" }) == nil {
+            let minimum = view.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.paneMinWidth)
+            minimum.identifier = "paneMinWidth"
+            minimum.priority = NSLayoutConstraint.Priority(999)
+            minimum.isActive = true
+        }
         addArrangedSubview(view)
         // 问答比录音更“守住”自己的宽度：改窗口大小时变的是录音那边
         setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 1)

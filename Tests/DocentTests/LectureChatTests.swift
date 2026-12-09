@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 @testable import Docent
 
@@ -131,6 +132,32 @@ struct LectureChatTests {
             store.saveChat(thread, for: r.id)
             #expect(!FileManager.default.fileExists(atPath: store.folder(r.id).path))
             #expect(store.all().isEmpty)
+        }
+    }
+
+    @Test("选着录音时做完「AI 整理」：确认的课件马上变成可以点的链接，不用重新选")
+    func decksAfterOrganizing() async throws {
+        try await withStore { store, root in
+            try FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+            let deck = root.appendingPathComponent("04-processes.pdf")
+            let pdf = PDFDocument()
+            for index in 0..<3 { pdf.insert(PDFPage(), at: index) }
+            #expect(pdf.write(to: deck))
+            let r = try store.create(title: "Week 4", coursePath: nil, deckPath: nil, locale: "en_US", bitRate: 32_000)
+
+            let name = "DocentTests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let chat = LectureChatController(settings: AppSettings(defaults: defaults),
+                                             stats: StatsStore(fileURL: root.appendingPathComponent("Stats.json")), store: store)
+            chat.show(store.load(r.id), blocked: nil)
+            #expect(chat.deckLinks.isEmpty)
+
+            try store.saveOrganized(.init(decks: [deck.path], supplements: [], createdAt: Date()), for: r.id)
+            chat.show(store.load(r.id), blocked: nil)
+            for _ in 0..<200 where chat.deckLinks.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(chat.deckLinks.map(\.title) == ["04-processes"])
+            #expect(chat.deckLinks.first?.pageCount == 3)
         }
     }
 

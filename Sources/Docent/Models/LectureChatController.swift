@@ -44,6 +44,11 @@ final class LectureChatController {
     @ObservationIgnored private var flushPending = false
     /// 确认过的课件：路径和页数（回答里的课件页链接用）。
     @ObservationIgnored private var decks: [(path: String, title: String, pageCount: Int)] = []
+    /// `decks` 是按哪几份课件读的：选着这条录音时做完「AI 整理」，确认的课件变了要重读。
+    @ObservationIgnored private var deckPaths: [String] = []
+
+    /// 回答里能点的课件（名字和页数）。
+    var deckLinks: [(title: String, pageCount: Int)] { decks.map { ($0.title, $0.pageCount) } }
     /// 读过的课件文字，按路径缓存；换录音时清掉。
     @ObservationIgnored private var deckText: [String: [String]] = [:]
 
@@ -76,6 +81,7 @@ final class LectureChatController {
             stopForSwitch()
             recordingID = recording?.id
             decks = []
+            deckPaths = []
             deckText = [:]
             var loaded = recording.flatMap { store.chat($0.id) } ?? recording.map { ChatThread(sourcePath: store.folder($0.id).path) }
             if loaded?.id == nil { loaded?.id = UUID() }
@@ -83,12 +89,13 @@ final class LectureChatController {
             messages = loaded?.messages ?? []
             statuses = [:]
             hasMessages = !messages.isEmpty
-            if let recording { loadDecks(recording) }
+            if let recording { loadDecks(recording.id) }
             self.blocked = blocked
             recordingTitle = recording?.title ?? ""
             pushAll()
             return
         }
+        if let recording, store.organized(recording.id)?.decks ?? [] != deckPaths { loadDecks(recording.id) }
         guard blocked != self.blocked || recording?.title != recordingTitle else { return }
         self.blocked = blocked
         recordingTitle = recording?.title ?? ""
@@ -335,10 +342,14 @@ final class LectureChatController {
     // MARK: - 课件
 
     /// 整理时确认过的课件和页数（回答里的「课件名 第 N 页」据此变成链接）。
-    private func loadDecks(_ recording: Recording) {
-        let paths = store.organized(recording.id)?.decks ?? []
-        guard !paths.isEmpty else { return }
-        let id = recording.id
+    private func loadDecks(_ id: String) {
+        let paths = store.organized(id)?.decks ?? []
+        deckPaths = paths
+        guard !paths.isEmpty else {
+            decks = []
+            pushMeta()
+            return
+        }
         Task { [weak self] in
             let found = await Task.detached(priority: .utility) {
                 paths.compactMap { path -> (String, String, Int)? in
@@ -347,7 +358,7 @@ final class LectureChatController {
                     return (path, url.deletingPathExtension().lastPathComponent, count)
                 }
             }.value
-            guard let self, self.recordingID == id else { return }
+            guard let self, self.recordingID == id, self.deckPaths == paths else { return }
             self.decks = found.map { (path: $0.0, title: $0.1, pageCount: $0.2) }
             self.pushMeta()
         }
