@@ -167,6 +167,57 @@ enum LectureOrganizer {
         }.joined(separator: "…\n")
     }
 
+    // MARK: - 推荐标题（v2.3）
+
+    /// 推荐标题的请求：转写摘录，整理过时加上几条补充要点；录音时打开的课件、课程编号和日期只作参考。
+    /// 标题里不写课程编号和日期：列表里按课程分组，日期另外显示。
+    static func titleMessages(recording: Recording, excerpt: String, points: [String], english: Bool) -> [[String: Any]] {
+        let system = english
+            ? """
+              You name recorded lectures so a student can find them later. Suggest 3 different titles that say what the lecture was about: its main topic or the few topics it covered, specific rather than generic (not "Lecture 5" or "Introduction"). Each title at most 40 characters. Leave out the course code and the date; they are shown separately. Write the titles in the language the lecture was given in. The transcript comes from speech recognition and may contain misheard words.
+              Output only JSON: {"titles":["…","…","…"]}
+              """
+            : """
+              你在给课堂录音起标题，方便学生以后查找。给出 3 个不同的候选标题，说清楚这节课讲了什么：主要的主题，或者讲到的几个主题；要具体，不要“第 5 讲”“概述”这类空泛的名字。每个标题不超过 40 个字符。不要写课程编号和日期，它们另外显示。标题用老师讲课的语言；如果讲课的不是中文，第 3 个候选用中文。转写是语音识别的结果，可能有听错的词。
+              只输出 JSON：{"titles":["…","…","…"]}
+              """
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: english ? "en_US" : "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("yMMMd")
+        var facts = [english ? "Current title: \(recording.title)" : "现在的标题：\(recording.title)",
+                     english ? "Recorded: \(formatter.string(from: recording.startedAt)), \(clock(recording.duration)) long"
+                             : "录音时间：\(formatter.string(from: recording.startedAt))，时长 \(clock(recording.duration))"]
+        if let code = recording.displayTags.first { facts.append(english ? "Course: \(code)" : "课程：\(code)") }
+        if let deck = recording.deckPath {
+            let name = URL(fileURLWithPath: deck).deletingPathExtension().lastPathComponent
+            facts.append(english ? "Deck open while recording: \(name)" : "录音时打开的课件：\(name)")
+        }
+        var user = facts.joined(separator: "\n") + "\n<transcript_excerpt>\n\(excerpt)\n</transcript_excerpt>"
+        if !points.isEmpty {
+            user += (english ? "\n\nPoints found when organizing the lecture:\n" : "\n\n整理出的要点：\n")
+                + points.map { "- " + $0 }.joined(separator: "\n")
+        }
+        return [["role": "system", "content": system], ["role": "user", "content": user]]
+    }
+
+    /// 读出候选标题：去掉引号和空白、去掉重复，最多 3 个，太长的截断。读不出 JSON 时按行读。
+    static func parseTitles(_ output: String) -> [String] {
+        var raw: [String] = []
+        if let object = LLMTask.json(in: output) {
+            if let list = (object as? [String: Any])?["titles"] as? [Any] { raw = list.compactMap { $0 as? String } }
+            else if let list = object as? [Any] { raw = list.compactMap { $0 as? String } }
+        } else {
+            raw = output.split(whereSeparator: \.isNewline).map {
+                String($0).replacingOccurrences(of: #"^\s*(?:[-*•]|\d+[.)、])\s*"#, with: "", options: .regularExpression)
+            }
+        }
+        var seen = Set<String>()
+        return raw.map { $0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"“”「」《》'"))) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            .prefix(3)
+            .map { String($0.prefix(80)) }
+    }
+
     // MARK: - 课件
 
     /// 课程文件夹里的课件（最多 `limit` 份；多的时候优先和录音时打开的课件在同一个文件夹的）。

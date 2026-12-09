@@ -188,6 +188,7 @@ final class RecordingsWindow: NSObject {
                 NSApp.mainWindow?.makeKeyAndOrderFront(nil)
             }
         case "rename": if let id { rename(id) }
+        case "suggestTitle": if let id { rename(id, suggest: true) }
         case "editTags": if let id { editTags(id) }
         case "reveal": if let id { NSWorkspace.shared.activateFileViewerSelecting([store.folder(id)]) }
         case "exportAudio": if let id { exportAudio(id) }
@@ -199,18 +200,27 @@ final class RecordingsWindow: NSObject {
         }
     }
 
-    private func rename(_ id: String) {
+    /// - Parameter suggest: 打开后马上让 AI 推荐标题（从「更多」菜单的「AI 推荐标题」进来时）。
+    private func rename(_ id: String, suggest: Bool = false) {
         guard let recording = store.load(id), let panel else { return }
         let alert = NSAlert()
         alert.messageText = tr("重命名录音", "Rename Recording")
         alert.addButton(withTitle: tr("好", "OK"))
         alert.addButton(withTitle: tr("取消", "Cancel"))
-        let field = NSTextField(string: recording.title)
-        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
-        alert.accessoryView = field
+        // 有转写、录音和导入都结束了才能推荐
+        let canSuggest = status(of: recording) != .recording && status(of: recording) != .importing
+            && !store.transcript(id).isEmpty
+        let accessory = TitleSuggestionView(title: recording.title, canSuggest: canSuggest) { [weak self] in
+            guard let lectures = self?.lectures else { throw CancellationError() }
+            return try await lectures.suggestTitles(id)
+        }
+        let field = accessory.field
+        alert.accessoryView = accessory
         alert.window.initialFirstResponder = field
+        if suggest, canSuggest { accessory.suggest() }
         alert.beginSheetModal(for: panel) { [weak self] response in
             MainActor.assumeIsolated {
+                accessory.cancel()
                 let title = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard response == .alertFirstButtonReturn, !title.isEmpty, let self else { return }
                 // 存不上时标题保持原样；重新载入后列表显示的就是实际保存的标题

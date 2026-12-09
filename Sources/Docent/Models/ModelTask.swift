@@ -17,6 +17,10 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
     case lectureTranscript
     /// 第 3 步：对照课件，找出老师讲了、课件上没有的内容和课程安排。
     case lectureSupplements
+    /// 给录音推荐标题（v2.3）。只在用户点「AI 推荐」时调用。
+    case lectureTitle
+    /// 基于录音提问（v2.3）：在录音窗口里就这节课的转写和整理结果提问。
+    case lectureChat
 
     var id: Self { self }
 
@@ -26,7 +30,7 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 这台 Mac 上用得到（课堂录音的任务要 macOS 26+）。
     var isAvailable: Bool {
         switch self {
-        case .lectureDecks, .lectureTranscript, .lectureSupplements: LectureController.isSupported
+        case .lectureDecks, .lectureTranscript, .lectureSupplements, .lectureTitle, .lectureChat: LectureController.isSupported
         default: true
         }
     }
@@ -46,8 +50,8 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var strength: Strength {
         switch self {
-        case .chat, .autoExplain, .lectureSupplements: .strong
-        case .record, .lectureDecks: .light
+        case .chat, .autoExplain, .lectureSupplements, .lectureChat: .strong
+        case .record, .lectureDecks, .lectureTitle: .light
         case .roadmap, .lectureTranscript: .medium
         }
     }
@@ -61,6 +65,8 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
         case .lectureDecks: tr("判断相关课件", "Find related decks")
         case .lectureTranscript: tr("纠正转写", "Correct transcript")
         case .lectureSupplements: tr("补充要点与课程安排", "Lecture supplements")
+        case .lectureTitle: tr("推荐录音标题", "Suggest lecture titles")
+        case .lectureChat: tr("录音问答", "Ask about a lecture")
         }
     }
 
@@ -73,6 +79,8 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
         case .lectureDecks: tr("课堂录音整理第 1 步：判断本节课涉及的课件。", "Lecture organizing, step 1: identifies the decks the lecture covered.")
         case .lectureTranscript: tr("第 2 步：参照课件修正转写中识别错误的术语、人名和数字。", "Step 2: corrects misrecognized terms, names and numbers using the slides.")
         case .lectureSupplements: tr("第 3 步：对照课件，找出课件以外的内容和课程安排。", "Step 3: finds content not on the slides and course arrangements.")
+        case .lectureTitle: tr("根据转写摘录给录音起几个标题，仅在点「AI 推荐」时调用。", "Suggests titles from transcript excerpts, only when you click Suggest.")
+        case .lectureChat: tr("在课堂录音窗口里，根据这节课的转写和整理结果回答问题。", "Answers questions in the Lectures window from the lecture's transcript and notes.")
         }
     }
 
@@ -80,8 +88,8 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 为空时完全跟随。单独选了模型的任务按用户的设置，不封顶。
     var effortCap: ReasoningEffort? {
         switch self {
-        case .chat, .autoExplain, .roadmap: nil
-        case .record, .lectureDecks, .lectureTranscript: .low
+        case .chat, .autoExplain, .roadmap, .lectureChat: nil
+        case .record, .lectureDecks, .lectureTranscript, .lectureTitle: .low
         case .lectureSupplements: .high
         }
     }
@@ -95,6 +103,8 @@ enum ModelTask: String, Codable, CaseIterable, Identifiable, Sendable {
         case .lectureDecks: "doc.text.magnifyingglass"
         case .lectureTranscript: "text.badge.checkmark"
         case .lectureSupplements: "text.badge.plus"
+        case .lectureTitle: "textformat"
+        case .lectureChat: "questionmark.bubble"
         }
     }
 }

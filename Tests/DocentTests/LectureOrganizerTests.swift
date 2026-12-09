@@ -240,6 +240,58 @@ struct LectureOrganizerTests {
         }
     }
 
+    // MARK: - 推荐标题（v2.3）
+
+    @Test("推荐标题的请求：带上摘录、课程、课件名和整理出的要点；中英两版提示不同")
+    func titleRequest() throws {
+        var recording = Recording(id: "r", title: "Lecture Dec 8", startedAt: Date(timeIntervalSince1970: 1_765_000_000),
+                                  coursePath: "/u/COMP3021", deckPath: "/u/COMP3021/04-processes.pdf", locale: "en_US", bitRate: 32_000)
+        recording.tags = ["COMP3021"]
+        let zh = O.titleMessages(recording: recording, excerpt: "[00:05] The PCB", points: ["PCB 存寄存器"], english: false)
+        let user = try #require(zh.last?["content"] as? String)
+        #expect(user.contains("<transcript_excerpt>\n[00:05] The PCB\n</transcript_excerpt>"))
+        #expect(user.contains("课程：COMP3021") && user.contains("04-processes") && user.contains("- PCB 存寄存器"))
+        #expect((zh.first?["content"] as? String)?.contains("titles") == true)
+        let en = O.titleMessages(recording: recording, excerpt: "x", points: [], english: true)
+        #expect((en.last?["content"] as? String)?.contains("Points found") == false)
+        #expect((en.first?["content"] as? String)?.hasPrefix("You name recorded lectures") == true)
+    }
+
+    @Test("读出候选标题：JSON、多余的文字、引号、重复、超过 3 个；不是 JSON 时按行读")
+    func parseTitles() {
+        #expect(O.parseTitles(#"好的：{"titles":["Processes and Threads","“Context Switching”","processes and threads","CPU Scheduling","x"]}"#)
+                == ["Processes and Threads", "Context Switching", "CPU Scheduling"])
+        #expect(O.parseTitles(#"["A","B"]"#) == ["A", "B"])
+        #expect(O.parseTitles("1. Threads\n2) Scheduling\n- 进程与线程") == ["Threads", "Scheduling", "进程与线程"])
+        #expect(O.parseTitles(#"{"titles":[]}"#).isEmpty)
+    }
+
+    @Test("用假的模型推荐标题：没有转写时报错，有转写时用推荐标题任务")
+    func suggestTitles() async throws {
+        try await withDirectory { root in
+            let store = RecordingStore(root: root)
+            let r = try store.create(title: "Lecture", coursePath: nil, deckPath: nil, locale: "en_US", bitRate: 32_000)
+            let name = "DocentTests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let controller = LectureController(settings: AppSettings(defaults: defaults),
+                                               stats: StatsStore(fileURL: root.appendingPathComponent("Stats.json")), store: store)
+            var tasks: [ModelTask] = []
+            controller.completion = { task, _ in
+                tasks.append(task)
+                return LLMTask.Output(text: #"{"titles":["Threads","Scheduling"]}"#, usage: nil, truncated: false)
+            }
+            await #expect(throws: LectureController.OrganizeFailure.self) { try await controller.suggestTitles(r.id) }
+
+            var recording = r
+            recording.segments = [.init(index: 1, startedAt: Date(), duration: 600, state: .complete, transcribed: true)]
+            try store.save(recording)
+            try store.appendTranscript([TranscriptLine(segment: 1, start: 5, end: 8, text: "Threads share memory.")], to: r.id)
+            #expect(try await controller.suggestTitles(r.id) == ["Threads", "Scheduling"])
+            #expect(tasks == [.lectureTitle])
+        }
+    }
+
     // MARK: - 完整流程
 
     @Test("用假的模型跑一遍：找出两份课件让用户确认，逐段纠正转写，再用纠正过的转写找补充要点和课程安排，保存")

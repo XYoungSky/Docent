@@ -210,6 +210,23 @@ extension LectureController {
         try store.saveOrganized(.init(decks: decks.map(\.path), supplements: items, createdAt: Date()), for: id)
     }
 
+    // MARK: - 推荐标题（v2.3）
+
+    /// 让模型根据转写给录音推荐几个标题。只在用户点「AI 推荐」时调用（硬性原则第 2 条）。
+    func suggestTitles(_ id: String) async throws -> [String] {
+        guard let recording = store.load(id) else { throw CancellationError() }
+        let lines = LectureOrganizer.timed(store.transcript(id), in: recording)
+        guard !lines.isEmpty else { throw OrganizeFailure.noTranscript }
+        guard completion != nil || settings.canRequest(.lectureTitle) else { throw OrganizeFailure.notConfigured }
+        let points = (store.organized(id)?.supplements ?? []).filter { $0.kind == .supplement }.prefix(12).map(\.point)
+        let messages = LectureOrganizer.titleMessages(recording: recording, excerpt: LectureOrganizer.excerpt(lines, limit: 6_000),
+                                                      points: Array(points), english: Localizer.shared.isEnglish)
+        let output = try await complete(.lectureTitle, messages, limit: 1_024, cacheKey: nil, deck: statsDeck(recording, decks: []))
+        let titles = LectureOrganizer.parseTitles(output.text)
+        guard !titles.isEmpty else { throw OrganizeFailure.unreadable(truncated: output.truncated) }
+        return titles
+    }
+
     // MARK: - 工具
 
     /// 用这个任务的模型调用一次（测试时用 `completion` 代替）。

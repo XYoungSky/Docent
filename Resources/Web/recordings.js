@@ -23,7 +23,7 @@
 // 发回原生端（messageHandlers.recordings）：
 //   ready / import / play / pause / seek {time, play} / rate {rate} / openPage {deck, page}
 //   layout {collapsedGroups, listHidden}：分组折叠、列表收起变了，原生端记下来
-//   带 id 的：select / organize / organizeConfirm {decks} / organizeCancel / rename / editTags / reveal / retranscribe
+//   带 id 的：select / organize / organizeConfirm {decks} / organizeCancel / rename / suggestTitle / editTags / reveal / retranscribe
 //     / exportAudio / exportTab {tab} / delete
 //
 // 动效的原则：已经在页面上的元素尽量原地更新、不重建（重建会让状态点的呼吸、转圈和过渡动画从头开始，看起来一跳一跳的）；
@@ -1105,8 +1105,10 @@
         ? `<button type="button" role="menuitem" data-action="${e[0]}" data-tab="${e[1]}" ${e[4] ? '' : 'disabled'}><span>${e[2]}…</span><span class="hint">${e[3]}</span></button>`
         : '<hr>')).join('');
     }
+    const busy = d.status === 'recording' || d.status === 'importing';
     const entries = [
       ['rename', t('重命名…', 'Rename…')],
+      ['suggestTitle', t('AI 推荐标题…', 'Suggest a Title…'), '', busy || !(d.lines && d.lines.length)],
       ['editTags', t('编辑标签…', 'Edit Tags…')],
       ['reveal', t('在访达中显示', 'Show in Finder')],
       null,
