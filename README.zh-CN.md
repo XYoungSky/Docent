@@ -36,14 +36,14 @@ Docent（导读）是一个原生 macOS 应用。打开课程文件夹，就能�
 
 1. 从[最新发布页](https://github.com/XYoungSky/Docent/releases/latest)下载 `Docent-vX.Y-macOS-arm64.zip`，解压后把 `Docent.app` 移入「应用程序」。应用没有经过 Apple 公证，第一次打开被拦截时，到「系统设置 → 隐私与安全性」里点「仍要打开」。
 2. 按 ⌘O 打开课程文件夹。Docent 只读取课程文件夹，不会改动里面的文件；唯一的例外是你主动把批注保存回原 PDF（会先备份原文件）。
-3. 打开「设置 → 模型」，添加一个服务商，填上 API Key，点「测试连接」后选一个模型。
+3. 打开「设置 → 模型」，添加一个服务商，填上 API Key（用 Codex CLI 时不用填），点「测试连接」后选一个模型。
 4. 打开一份课件，按 ⌘E。
 
 **系统要求**：Apple Silicon Mac，macOS 14 及以上；课堂录音需要 macOS 26 及以上。打开 PPT / Word 需要本机装有 Microsoft Office，PDF 不需要。升级时，设置、API Key、对话、统计和录音都会保留。
 
 ## 模型和服务商
 
-支持任何 OpenAI 格式的接口。「添加服务商」里有这些模板，最多可以保存 5 个，在 AI 面板顶部的模型菜单里随时切换：
+支持任何 OpenAI 格式的接口，也可以用本机已登录的 Codex CLI。「添加服务商」里有这些模板，最多可以保存 5 个，在 AI 面板顶部的模型菜单里随时切换：
 
 | 模板 | API 地址 | 说明 |
 |---|---|---|
@@ -51,6 +51,7 @@ Docent（导读）是一个原生 macOS 应用。打开课程文件夹，就能�
 | Kimi Code（会员订阅） | `https://api.kimi.com/coding/v1` | 海外账号用 `api.kimi.ai`；可以调思考强度。会员权益面向编程，被拒绝（403）时改用开放平台的 Key |
 | Kimi 开放平台 | `https://api.moonshot.cn/v1` | 默认把缓存保留 1 小时，连续提问更省钱 |
 | OpenRouter | `https://openrouter.ai/api/v1` | 一个 Key 用各家模型；模型菜单可以搜索、显示价格；Claude 模型也能命中缓存；可以只用不收集数据的服务商 |
+| Codex CLI（本机，用 ChatGPT 订阅） | 不用填 | 用本机已登录的 [Codex CLI](https://github.com/openai/codex)，不需要 API Key，消耗 ChatGPT 订阅里的 Codex 额度。先在终端运行 `codex login`；用 Homebrew、npm 装的会自动找到，装在别处时填写程序路径。Docent 会关掉 Codex 的全部工具，只让它回答问题 |
 | 其他 | 自己填写 | Ollama、LM Studio 等本机服务可以不填 Key |
 
 - **按任务选模型**：讲解用强模型，整理学习记录、判断课件这类杂活用便宜的轻量模型。在「设置 → 模型 → 按任务选择模型」里单独设置，没设置的都跟随讲解用的模型。
@@ -119,6 +120,7 @@ Docent（导读）是一个原生 macOS 应用。打开课程文件夹，就能�
 
 - 课程文件夹只读，只有你把批注保存回原 PDF 时才会写入；第一次写入前，原文件备份在 `~/Library/Application Support/Docent/Originals`。Docent 生成的数据都放在 `~/Library/Application Support/Docent`（对话、统计、路线图、录音、批注）和 `~/Library/Caches/Docent`（转换和文字缓存）；API Key 存在系统钥匙串里。
 - 提问时发给模型服务的是：课件文字、当前页码和截图、选中的内容、最近的对话。
+- 用 Codex CLI 时，请求经你本机的 Codex 发给 OpenAI，用的是你在 Codex 里登录的账号；Docent 不读取 Codex 的登录信息，会话也不保存在 Codex 里。
 - 录音和转写只在本机。只有你点「AI 整理」「AI 推荐」（标题），或在「录音问答」里提问时，才会把转写和你勾选的课件文字发给模型；转写完成后不会自动发送。
 - 学习统计只保存在本机，可以在「设置 → 数据」里清除；录音可以在「课堂录音」窗口里删除。
 
@@ -132,7 +134,9 @@ Docent（导读）是一个原生 macOS 应用。打开课程文件夹，就能�
 
 **菜单里的「录音」是灰的？** 课堂录音用的是系统的离线语音识别，需要 macOS 26 及以上。
 
-**怎么看用了多少钱？** 学习统计里有每天、每个任务的 Token 用量；用 OpenRouter 时还会显示实际花费。
+**怎么看用了多少钱？** 学习统计里有每天、每个任务的 Token 用量；用 OpenRouter 时还会显示实际花费。用 Codex CLI 时按 ChatGPT 订阅的额度计，「测试连接」会显示 5 小时内和本周已用的比例。
+
+**用 Codex CLI 时提示登录已失效？** 在终端运行 `codex login` 重新登录。`codex login status` 显示已登录时，登录也可能已经失效，以 Docent 的提示为准。
 
 ## 从源码构建
 

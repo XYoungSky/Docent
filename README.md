@@ -36,14 +36,14 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 
 1. Download `Docent-vX.Y-macOS-arm64.zip` from the [latest release](https://github.com/XYoungSky/Docent/releases/latest), unzip it and move `Docent.app` to Applications. The app isn't notarized by Apple; if the first launch is blocked, click "Open Anyway" in System Settings → Privacy & Security.
 2. Press ⌘O to open a course folder. Docent only reads course folders and doesn't change the files in them; the one exception is when you save markup back into a PDF (the original is backed up first).
-3. In Settings → Model, add a provider, enter your API key, click **Test connection** and choose a model.
+3. In Settings → Model, add a provider, enter your API key (not needed for Codex CLI), click **Test connection** and choose a model.
 4. Open a deck and press ⌘E.
 
 **Requirements**: an Apple Silicon Mac with macOS 14 or later; lecture recording needs macOS 26 or later. Opening PowerPoint / Word files needs Microsoft Office; PDFs don't. Settings, API keys, chats, statistics and recordings are kept when you upgrade.
 
 ## Models and providers
 
-Any OpenAI-compatible API works. **Add Provider** offers these templates; keep up to 5 and switch between them from the model menu at the top of the AI panel:
+Any OpenAI-compatible API works, and so does the Codex CLI signed in on your Mac. **Add Provider** offers these templates; keep up to 5 and switch between them from the model menu at the top of the AI panel:
 
 | Template | Base URL | Notes |
 |---|---|---|
@@ -51,6 +51,7 @@ Any OpenAI-compatible API works. **Add Provider** offers these templates; keep u
 | Kimi Code (membership) | `https://api.kimi.com/coding/v1` | international accounts use `api.kimi.ai`; adjustable thinking effort. The membership is meant for coding; if requests are refused (403), use a Kimi Platform key |
 | Kimi Platform | `https://api.moonshot.cn/v1` | keeps the cache for an hour by default, so follow-up questions cost less |
 | OpenRouter | `https://openrouter.ai/api/v1` | one key for many providers; searchable model menu with prices; prompt caching for Claude models too; optionally only use providers that don't collect your data |
+| Codex CLI (local, uses your ChatGPT plan) | none | uses the [Codex CLI](https://github.com/openai/codex) signed in on your Mac: no API key, it draws on the Codex allowance of your ChatGPT plan. Run `codex login` in Terminal first; Homebrew and npm installs are found automatically, otherwise enter the program's path. Docent turns off all of Codex's tools so it only answers questions |
 | Other | your own | local servers such as Ollama or LM Studio don't need a key |
 
 - **A model per task**: a strong model for explanations, a cheap one for chores like condensing the study record or finding related decks. Set them in Settings → Model → Models by task; anything you don't set follows the explanation model.
@@ -119,6 +120,7 @@ The find and save shortcuts can't be changed.
 
 - Course folders are read-only; Docent only writes to a PDF when you save markup back into it, and backs up the original in `~/Library/Application Support/Docent/Originals` before the first save. Docent keeps its data in `~/Library/Application Support/Docent` (chats, statistics, roadmaps, recordings, markup) and `~/Library/Caches/Docent` (conversion and text cache); API keys are in the macOS Keychain.
 - When you ask, your provider receives the deck's text, the current page number and screenshot, your selection and recent messages.
+- With Codex CLI, requests go to OpenAI through the Codex on your Mac, using the account you signed in to Codex with. Docent doesn't read Codex's sign-in details, and sessions aren't saved in Codex.
 - Recordings and transcripts stay on your Mac. They are sent to a model only when you click **Organize with AI** or **Suggest** (a title), or ask a question in **Lecture Q&A**: then the transcript goes along, with the text of the decks you checked. Nothing is sent automatically after transcription.
 - Statistics never leave your Mac; clear them in Settings → Data. Delete recordings in the Lectures window.
 
@@ -132,7 +134,9 @@ The find and save shortcuts can't be changed.
 
 **The Record menu is grayed out.** Lecture recording uses the system's offline speech recognition, which needs macOS 26 or later.
 
-**How much am I spending?** Statistics shows token usage per day and per task; with OpenRouter it also shows the actual cost.
+**How much am I spending?** Statistics shows token usage per day and per task; with OpenRouter it also shows the actual cost. Codex CLI counts against your ChatGPT plan; **Test connection** shows how much of the 5-hour and weekly limits you've used.
+
+**Codex CLI says my sign-in has expired.** Run `codex login` in Terminal. `codex login status` can report that you're signed in even when the sign-in has expired; trust Docent's message.
 
 ## Building from source
 
