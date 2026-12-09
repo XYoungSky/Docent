@@ -30,8 +30,8 @@ private struct PrintReveal: ViewModifier {
     let lineHeight: CGFloat
     let key: AnyHashable?
     let cascade: Bool
-    @State private var progress: Double = Motion.reduced ? 1 : 0
-    @State private var delay = 0.0
+    @ViewState private var progress: Double = Motion.reduced ? 1 : 0
+    @ViewState private var delay = 0.0
 
     func body(content: Content) -> some View {
         content

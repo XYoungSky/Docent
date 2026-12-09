@@ -7,8 +7,8 @@ struct SidebarView: View {
     /// 新的页签内容从哪边进来：往右切时从右边，往左切时从左边。
     @ViewState private var modeEdge: Edge = .trailing
     @ViewState private var query = ""
-    @ViewState private var expanded: Set<URL> = []
-    @ViewState private var expandedRoot: URL?
+    /// 已经为哪个课程文件夹展开过当前课件所在的路径（只在第一次扫描完时做，之后自动刷新不再把用户折叠的又展开）。
+    @ViewState private var revealedRoot: URL?
     @Namespace private var selection
 
     var body: some View {
@@ -55,8 +55,8 @@ struct SidebarView: View {
             model.openFolder(url)
             return true
         }
-        .onAppear(perform: expandDefaults)
-        .onChange(of: library.nodes) { expandDefaults() }
+        .onAppear(perform: revealOnFirstScan)
+        .onChange(of: library.nodes) { revealOnFirstScan() }
         .onChange(of: model.selectedFile) { revealSelection() }
     }
 
@@ -95,9 +95,12 @@ struct SidebarView: View {
     @ViewBuilder
     private func files(_ library: CourseLibrary) -> some View {
         if let root = library.rootURL {
-            FolderMenu(root: root)
-                .padding(.horizontal, 10)
-                .padding(.top, 2)
+            HStack(spacing: 0) {
+                FolderMenu(root: root)
+                FolderActions()
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 2)
             SearchField(text: $query)
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
@@ -108,10 +111,12 @@ struct SidebarView: View {
                     if library.nodes.isEmpty {
                         hint(library.isScanning ? tr("正在扫描…", "Scanning…") : tr("无课件", "No decks"))
                     } else if query.isEmpty {
+                        pinnedSection(library, root: root)
                         ForEach(visibleRows(library.nodes), id: \.node.id) { row in
                             TreeRow(node: row.node, depth: row.depth,
-                                    isExpanded: expanded.contains(row.node.url),
+                                    isExpanded: library.expanded.contains(row.node.url.path),
                                     isSelected: model.selectedFile == row.node.url,
+                                    isPinned: library.isPinned(row.node.url),
                                     selection: selection) { activate(row.node) }
                                 .popContextMenu { contextItems(for: row.node) }
                                 .transition(.row)
@@ -123,6 +128,7 @@ struct SidebarView: View {
                         ForEach(matches) { node in
                             TreeRow(node: node, depth: 0, isExpanded: false,
                                     isSelected: model.selectedFile == node.url,
+                                    isPinned: library.isPinned(node.url),
                                     selection: selection,
                                     subtitle: relativeFolder(of: node, root: root)) { activate(node) }
                                 .popContextMenu { contextItems(for: node) }
@@ -142,6 +148,34 @@ struct SidebarView: View {
                     .buttonStyle(OutlineButtonStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// 置顶的课件，排在文件树上面。只显示这次扫描里还在的（改了名、还没同步下来的先不显示）。
+    @ViewBuilder
+    private func pinnedSection(_ library: CourseLibrary, root: URL) -> some View {
+        let files = Dictionary(library.nodes.flatMap(\.allFiles).map { ($0.url.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let pins = library.pinned.compactMap { files[$0] }
+        if !pins.isEmpty {
+            Text(tr("置顶", "Pinned"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.text3)
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+                .padding(.bottom, 2)
+                .transition(.row)
+            ForEach(pins) { node in
+                // 同一份课件在下面的树里也有一行：选中高亮只在树里滑动，这里不参与（matchedGeometryEffect 不能有两个源）
+                TreeRow(node: node, depth: 0, isExpanded: false,
+                        isSelected: model.selectedFile == node.url, selection: nil,
+                        subtitle: relativeFolder(of: node, root: root)) { activate(node) }
+                    .popContextMenu { contextItems(for: node) }
+                    .transition(.row)
+            }
+            Divider()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .transition(.row)
         }
     }
 
@@ -191,11 +225,17 @@ struct SidebarView: View {
     private func contextItems(for node: FileNode) -> [PopMenuItem] {
         var items: [PopMenuItem] = []
         if node.isFolder {
-            let open = expanded.contains(node.url)
+            let open = model.library.expanded.contains(node.url.path)
             items.append(PopMenuItem(open ? tr("折叠", "Collapse") : tr("展开", "Expand"), icon: open ? "chevron.up" : "chevron.down") { activate(node) })
+            items.append(PopMenuItem(open ? tr("折叠全部子文件夹", "Collapse All Inside") : tr("展开全部子文件夹", "Expand All Inside"),
+                                     icon: open ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { activate(node, recursive: true) })
         } else {
             items.append(PopMenuItem(tr("打开", "Open"), icon: "doc.text") { activate(node) })
             items.append(PopMenuItem(tr("用默认应用打开", "Open in Default App"), icon: "arrow.up.forward.app") { NSWorkspace.shared.open(node.url) })
+            let pinned = model.library.isPinned(node.url)
+            items.append(PopMenuItem(pinned ? tr("取消置顶", "Unpin") : tr("置顶", "Pin to Top"), icon: pinned ? "pin.slash" : "pin") {
+                withAnimation(Motion.snappy) { model.library.togglePin(node.url) }
+            })
         }
         items += [
             .separator,
@@ -223,17 +263,23 @@ struct SidebarView: View {
     private func visibleRows(_ nodes: [FileNode], depth: Int = 0) -> [Row] {
         nodes.flatMap { node -> [Row] in
             var rows = [Row(node: node, depth: depth)]
-            if let children = node.children, expanded.contains(node.url) {
+            if let children = node.children, model.library.expanded.contains(node.url.path) {
                 rows += visibleRows(children, depth: depth + 1)
             }
             return rows
         }
     }
 
-    private func activate(_ node: FileNode) {
+    /// - Parameter recursive: 连同子文件夹一起展开或折叠（右键菜单，或按住 ⌥ 点文件夹，和访达一样）。
+    private func activate(_ node: FileNode, recursive: Bool = false) {
+        let library = model.library
         withAnimation(Motion.snappy) {
             if node.isFolder {
-                if expanded.contains(node.url) { expanded.remove(node.url) } else { expanded.insert(node.url) }
+                let opening = !library.expanded.contains(node.url.path)
+                let paths = recursive || NSEvent.modifierFlags.contains(.option)
+                    ? [node.url.path] + library.folderPaths.filter { $0.hasPrefix(node.url.path + "/") }
+                    : [node.url.path]
+                if opening { library.expanded.formUnion(paths) } else { library.expanded.subtract(paths) }
             } else {
                 model.selectedFile = node.url
             }
@@ -246,22 +292,23 @@ struct SidebarView: View {
         return String(folder.dropFirst(root.path.count + 1))
     }
 
-    /// 新打开的文件夹默认展开第一层，以及当前课件所在的路径。
-    private func expandDefaults() {
+    /// 打开文件夹后第一次扫描完时，展开当前课件所在的路径（默认展开第一层在 `CourseLibrary` 里做）。
+    private func revealOnFirstScan() {
         let library = model.library
-        guard !library.nodes.isEmpty, expandedRoot != library.rootURL else { return }
-        expandedRoot = library.rootURL
-        expanded = Set(library.nodes.filter(\.isFolder).map(\.url))
+        guard !library.nodes.isEmpty, revealedRoot != library.rootURL else { return }
+        revealedRoot = library.rootURL
         revealSelection()
     }
 
     private func revealSelection() {
         guard let selected = model.selectedFile, let root = model.library.rootURL else { return }
+        var paths: [String] = []
         var url = selected.deletingLastPathComponent()
         while url.path.count > root.path.count {
-            expanded.insert(url)
+            paths.append(url.path)
             url = url.deletingLastPathComponent()
         }
+        if !model.library.expanded.isSuperset(of: paths) { model.library.expanded.formUnion(paths) }
     }
 }
 
@@ -306,6 +353,50 @@ private struct FolderMenu: View {
             PopMenuItem(tr("在访达中显示", "Show in Finder"), icon: "folder") { NSWorkspace.shared.activateFileViewerSelecting([root]) },
         ]
         return items
+    }
+}
+
+/// 文件夹名右边的按钮：刷新、全部折叠 / 全部展开（参考 VS Code 资源管理器顶上的按钮）。
+private struct FolderActions: View {
+    @Environment(AppModel.self) private var model
+    /// 点了刷新后转一会儿：扫描通常很快，按扫描的时长转会一闪而过，看不出点到了。
+    @ViewState private var spinning = false
+    @ViewState private var turns = 0.0
+
+    var body: some View {
+        let library = model.library
+        let folders = library.folderPaths
+        let anyExpanded = folders.contains { library.expanded.contains($0) }
+
+        HStack(spacing: 0) {
+            Button(action: refresh) {
+                Label(tr("刷新", "Refresh"), systemImage: "arrow.clockwise")
+                    .rotationEffect(.degrees(turns * 360))
+            }
+            .buttonStyle(IconButtonStyle(size: 26))
+            .help(tr("刷新文件列表", "Refresh file list") + ShortcutStore.shared.hint(.refreshFiles))
+
+            Button {
+                withAnimation(Motion.snappy) {
+                    if anyExpanded { library.expanded = [] } else { library.expanded = Set(folders) }
+                }
+            } label: {
+                Label(anyExpanded ? tr("全部折叠", "Collapse All") : tr("全部展开", "Expand All"),
+                      systemImage: anyExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(IconButtonStyle(size: 26))
+            .disabled(folders.isEmpty)
+            .help(anyExpanded ? tr("全部折叠", "Collapse all folders") : tr("全部展开", "Expand all folders"))
+        }
+    }
+
+    private func refresh() {
+        model.library.refresh()
+        guard !spinning else { return }
+        spinning = true
+        withAnimation(.easeInOut(duration: 0.6)) { turns += 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { spinning = false }
     }
 }
 
@@ -367,7 +458,10 @@ private struct TreeRow: View {
     let depth: Int
     let isExpanded: Bool
     let isSelected: Bool
-    let selection: Namespace.ID
+    /// 在文件树里显示一个小图钉（置顶组里不用）。
+    var isPinned = false
+    /// 选中高亮在行之间滑动用的命名空间；为 nil 时（置顶组）原地显示高亮。
+    let selection: Namespace.ID?
     var subtitle: String?
     let action: () -> Void
     @ViewState private var hovering = false
@@ -407,16 +501,26 @@ private struct TreeRow: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Theme.text3)
+                        .rotationEffect(.degrees(45))
+                        .transition(.opacity)
+                }
             }
             .padding(.leading, 6 + CGFloat(depth) * 14)
             .padding(.trailing, 8)
             .frame(height: subtitle == nil ? 28 : 38)
             .background {
                 // 选中高亮在行之间滑动
-                if isSelected {
+                if isSelected, let selection {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Theme.selected)
                         .matchedGeometryEffect(id: "selection", in: selection)
+                } else if isSelected {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Theme.selected)
                 } else if hovering {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Theme.hover)
