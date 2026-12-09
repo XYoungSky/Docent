@@ -826,6 +826,49 @@
     }
   }
 
+  // ---------------------------------------------------------------- 选中文字时不重建
+  // 正在输出时，还在增长的那一块每次刷新都会重建，输出结束时整条回答还会重新渲染一次，重建会清掉选区，
+  // 按住鼠标拖选到一半时起点所在的节点被换掉，也就选不下去了。所以按住鼠标时、选区落在要重建的部分时，
+  // 先不动这部分（已经切好的块本来就不会重建），松开鼠标且选区移开或取消后一次补上。
+
+  /** 因为有选区而暂时没有更新的回答。 */
+  const held = new Set();
+  /** 按下鼠标的位置（松开前）。 */
+  let pressed = null;
+
+  function selectionTouches(nodes) {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
+    const range = selection.getRangeAt(0);
+    return nodes.some((node) => node.isConnected && range.intersectsNode(node));
+  }
+
+  /** container 里的这些节点现在能不能重建：在 container 里按着鼠标，或者选区碰到了它们，就先不动。 */
+  function holding(container, nodes) {
+    return (pressed && container.contains(pressed)) || selectionTouches(nodes);
+  }
+
+  let releaseQueued = false;
+  function scheduleRelease() {
+    if (!held.size || releaseQueued) return;
+    releaseQueued = true;
+    requestAnimationFrame(() => {
+      releaseQueued = false;
+      if (pressed) return;
+      const entries = Array.from(held);
+      held.clear();
+      // 还碰着选区的会在 renderAssistant 里重新加回 held
+      for (const entry of entries) {
+        if (state.entries.get(entry.data.id) !== entry) continue;
+        renderAssistant(entry, entry.revealing ? liveView(entry) : entry.data);
+      }
+      if (state.follow) scrollToBottom();
+      updateJumpButton();
+    });
+  }
+
+  document.addEventListener('selectionchange', () => { if (!pressed) scheduleRelease(); });
+
   // ---------------------------------------------------------------- 流式输出：按块增量渲染
   // 把正在输出的回答按顶层块（段落、列表、代码块、公式块、表格）切开：写完的块只渲染一次，之后 DOM 不再变；
   // 每次只重新渲染最后那个还在增长的块。开销不再随回答长度增长。输出结束后整篇重新渲染一次，
@@ -899,8 +942,10 @@
     else frag.append(caret);
   }
 
+  /** 返回 false 表示这次没有动（正在拖选或选区落在还在增长的那一块里，见「选中文字时不重建」）。 */
   function renderStreamingBody(entry, body, content) {
     let stream = entry.stream;
+    if (stream && content.startsWith(stream.src) && holding(body, stream.live)) return false;
     if (!stream || !content.startsWith(stream.src)) {
       // 第一次增量渲染，或者内容不是在原来的基础上追加的（重新生成等）：从头来
       stream = entry.stream = { offset: 0, src: '', live: [] };
@@ -925,6 +970,7 @@
     renderMermaidIn(live, true);
     stream.live = Array.from(live.childNodes);
     body.append(live);
+    return true;
   }
 
   function renderAssistant(entry, m) {
@@ -936,12 +982,19 @@
     const { content, reasoning } = splitThink(m);
     const thinking = m.streaming && !content.trim();
     const prev = entry.rendered || {};
+    // 这次因为有选区而没有换掉的部分，记下的仍是上次显示的内容，下次再试
+    let heldReasoning = false;
+    let heldContent = false;
 
     // 思考过程
     const details = el.querySelector('.reasoning');
     if (reasoning.trim()) {
       details.hidden = false;
-      if (reasoning !== prev.reasoning) el.querySelector('.reasoning-body').textContent = reasoning.trim();
+      if (reasoning !== prev.reasoning) {
+        const reasoningBody = el.querySelector('.reasoning-body');
+        if (prev.reasoning && reasoning.startsWith(prev.reasoning) && holding(reasoningBody, [reasoningBody])) heldReasoning = true;
+        else reasoningBody.textContent = reasoning.trim();
+      }
       el.querySelector('.reasoning-label').textContent = thinking ? t('正在思考…', 'Thinking…') : t('思考过程', 'Thinking');
       details.classList.toggle('live', thinking);
       if (!entry.userToggledReasoning) details.open = thinking;
@@ -953,7 +1006,11 @@
     const body = el.querySelector('.content');
     if (content !== prev.content || m.streaming !== prev.streaming || m.status !== prev.status) {
       if (m.streaming && content.trim()) {
-        renderStreamingBody(entry, body, content);
+        heldContent = !renderStreamingBody(entry, body, content);
+      } else if (prev.content && content.startsWith(prev.content) && holding(body, [body])) {
+        // 输出结束时整条重新渲染会清掉这条回答里的选区：等选区取消后再渲染。光标先拿掉，不然看着像还在输出
+        heldContent = true;
+        if (!m.streaming) for (const caret of body.querySelectorAll('.caret')) caret.remove();
       } else {
         entry.stream = null;
         const frag = renderMarkdown(content, { streaming: m.streaming });
@@ -1010,7 +1067,13 @@
       foot.hidden = true;
     }
 
-    entry.rendered = { content, reasoning, streaming: m.streaming, status: m.status };
+    entry.rendered = {
+      content: heldContent ? prev.content : content,
+      reasoning: heldReasoning ? prev.reasoning : reasoning,
+      streaming: heldContent ? prev.streaming : m.streaming,
+      status: m.status,
+    };
+    if (heldContent || heldReasoning) held.add(entry);
   }
 
   function renderEntry(m) {
@@ -1132,7 +1195,7 @@
   }
 
   // 跟随底部由用户的操作决定，而不是每帧量一次离底部多远：
-  // 往上滚（滚轮、触控板、键盘、拖滚动条、拖选文字）就不再跟随；往下滚回到底部、点“跳到底部”或发出新提问后恢复。
+  // 往上滚（滚轮、触控板、键盘、拖滚动条）或按下鼠标拖选文字就不再跟随；往下滚回到底部、点“跳到底部”或发出新提问后恢复。
   function stopFollowing() { state.follow = false; }
 
   window.addEventListener('wheel', (e) => {
@@ -1143,6 +1206,22 @@
     if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
     if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home' || (e.key === ' ' && e.shiftKey)) stopFollowing();
   });
+
+  // 按下鼠标（拖选文字）时不跟随：内容一变就滚到底，鼠标下的文字跟着变，选区会乱跳。
+  // 松开时没有选中文字（只是点了一下按钮、链接）就恢复按下前的状态。
+  let followBeforePress = false;
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    pressed = e.target instanceof Node ? e.target : null;
+    followBeforePress = state.follow;
+    stopFollowing();
+  }, true);
+  window.addEventListener('mouseup', (e) => {
+    if (e.button !== 0 || !pressed) return;
+    pressed = null;
+    if (window.getSelection().isCollapsed && followBeforePress) state.follow = true;
+    scheduleRelease();
+  }, true);
 
   let lastScroll = { top: 0, height: 0 };
   let scrollQueued = false;
@@ -1293,8 +1372,9 @@
       return;
     }
 
+    // 在引用块里拖选文字后松手也会触发 click：有选中的文字时不展开、收起
     const quote = e.target.closest('.selection-quote');
-    if (quote) {
+    if (quote && window.getSelection().isCollapsed) {
       quote.classList.toggle('expanded');
       return;
     }

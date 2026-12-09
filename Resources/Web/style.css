@@ -111,9 +111,9 @@ body.is-empty .edge-fade { display: none; }
 /* ---------------------------------------------------------------- 消息 */
 
 .msg { margin: 0 0 30px; min-width: 0; }
-/* 屏幕外的旧消息不参与布局和绘制（长对话滚动时省很多）；auto 会记住渲染过的真实高度，
-   没渲染过的先按 400px 估算。正在输出的总是最后一条，不加。 */
-.msg:not(:last-child) { content-visibility: auto; contain-intrinsic-size: auto 400px; }
+/* 不给旧消息加 content-visibility: auto（v1.7 加过，v2.3 去掉）：屏幕外没显示过的消息只能按估计高度占位，
+   滚到附近才换成真实高度，WebKit 不会把位置补回来，往上翻时内容一跳一大段，拖选文字时选区也跟着乱跳。
+   实测去掉后输出时滚动的帧率基本不变，只有整页重新排版（改字号、拖面板宽度）在极长的对话里慢一些。 */
 
 /* 进入：用户消息上浮，回答淡入；撤回：淡出收起 */
 .msg.user.enter { animation: rise 0.34s var(--ease-out) both; }
