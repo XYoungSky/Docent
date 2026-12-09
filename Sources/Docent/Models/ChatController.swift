@@ -18,6 +18,8 @@ final class ChatController {
     private(set) var record: StudyRecord?
     /// 正在整理学习记录。
     private(set) var isRecording = false
+    /// 手动压缩失败的原因（v2.3），显示在上下文弹窗里；下次压缩、换会话时清掉。
+    private(set) var compactionError: String?
 
     @ObservationIgnored let web = ChatWebBridge()
     /// 对话保存之后调用（消息变了、翻页记下了），路线图据此更新进度。
@@ -70,6 +72,7 @@ final class ChatController {
         messages = thread.messages
         record = thread.record
         report = nil
+        compactionError = nil
         hasMessages = !messages.isEmpty
         pushAll()
         if settings.autoExplain { scheduleAutoExplain(delay: 1.0) }
@@ -83,6 +86,7 @@ final class ChatController {
         messages = []
         record = nil
         report = nil
+        compactionError = nil
         hasMessages = false
         pushAll()
     }
@@ -358,7 +362,7 @@ final class ChatController {
     ///   - end: 参与判断的消息到这里为止（不含）；默认为全部消息。
     ///   - config: 讲解请求的连接。丢掉哪些消息按它的预算判断，因为丢掉的是聊天的历史；整理本身用“整理学习记录”任务的模型。
     private func startRecordIfNeeded(end: Int? = nil, config: ConnectionConfig) {
-        guard settings.compactHistory, recordTask == nil, let reader, let thread else { return }
+        guard settings.compactHistory, recordTask == nil, let reader else { return }
         let end = end ?? messages.count
         let start = historyStart
         guard start < end else { return }
@@ -366,13 +370,43 @@ final class ChatController {
         let context = makeContext(reader, config: config, image: nil)
         guard let last = PromptBuilder.lastDroppedMessage(past: past, context: context),
               last.id != recordFailedThrough else { return }
+        startRecord(past: past, through: last, context: context, config: config, manual: false)
+    }
+
+    /// 现在能不能手动压缩：没在输出、没在整理，最后一轮问答之前还有没整理进学习记录的对话。
+    var canCompact: Bool {
+        !isStreaming && !isRecording && reader != nil && PromptBuilder.compactionTarget(Array(messages[historyStart...])) != nil
+    }
+
+    /// 手动压缩（v2.3）：不等超出预算，把最后一轮问答之前的对话都整理进学习记录。
+    /// 和自动整理走同一条路径（`makeContext` + `recordRequest`），不受「自动整理」开关和上次自动整理失败的影响。
+    func compactNow() {
+        guard !isStreaming, recordTask == nil, let reader else { return }
+        let past = Array(messages[historyStart...])
+        guard let last = PromptBuilder.compactionTarget(past) else { return }
+        let config = settings.connection(for: .chat)
+        compactionError = nil
+        startRecord(past: past, through: last, context: makeContext(reader, config: config, image: nil), config: config, manual: true)
+    }
+
+    /// 在后台把 `past` 整理成学习记录，记录覆盖到 `last` 为止（之后的消息照常作为历史发送）。
+    /// - Parameter manual: 用户点的「立即压缩」：失败时告诉用户；自动整理失败时只记下，等下一次需要丢弃时再试。
+    private func startRecord(past: [ChatMessage], through last: ChatMessage, context: PromptBuilder.Context,
+                             config: ConnectionConfig, manual: Bool) {
+        guard let thread else { return }
         let covered = (record?.messageCount ?? 0) + (past.firstIndex { $0.id == last.id }.map { $0 + 1 } ?? past.count)
         // 和讲解用同一个模型时，共用前缀（同一个 makeContext）和缓存键，课件部分能命中缓存；
         // 换了模型缓存本来就命中不了，不带课件全文
         let recordConfig = settings.connection(for: .record)
         let sameModel = recordConfig.providerID == config.providerID && recordConfig.model == config.model
         let request = PromptBuilder.recordRequest(past: past, context: context, includeCourseware: sameModel)
-        guard let task = try? LLMTask(settings: settings, config: recordConfig, messages: request.messages, cacheKey: cacheKey) else { return }
+        let task: LLMTask
+        do {
+            task = try LLMTask(settings: settings, config: recordConfig, messages: request.messages, cacheKey: cacheKey)
+        } catch {
+            if manual { compactionError = tr("无法压缩：", "Couldn't compact: ") + error.localizedDescription }
+            return
+        }
 
         isRecording = true
         let source = thread.sourcePath
@@ -393,13 +427,19 @@ final class ChatController {
                 self.isRecording = false
             }
             guard !Task.isCancelled, self.thread?.sourcePath == source else { return }
-            guard case .success(let output) = result else {
-                // 整理失败就照旧丢弃较早的对话，下一次需要丢弃时再试
-                self.recordFailedThrough = last.id
-                return
+            switch result {
+            case .failure(let error):
+                // 自动整理失败就照旧丢弃较早的对话，下一次需要丢弃时再试
+                if manual {
+                    self.compactionError = tr("压缩失败：", "Couldn't compact: ") + error.localizedDescription
+                } else {
+                    self.recordFailedThrough = last.id
+                }
+            case .success(let output):
+                self.record = StudyRecord(text: String(output.text.prefix(PromptBuilder.recordCharLimit)), throughID: last.id, messageCount: covered)
+                self.persist()
+                self.pushMeta()
             }
-            self.record = StudyRecord(text: String(output.text.prefix(PromptBuilder.recordCharLimit)), throughID: last.id, messageCount: covered)
-            self.persist()
         }
     }
 
@@ -408,7 +448,9 @@ final class ChatController {
         cancelRecord()
         record = nil
         recordFailedThrough = nil
+        compactionError = nil
         persist()
+        pushMeta()
     }
 
     private func cancelRecord() {
@@ -645,6 +687,9 @@ final class ChatController {
             "fontSize": settings.chatFontSize,
             "serif": settings.chatSerif,
             "lang": Localizer.shared.code,
+            // 讲解区在学习记录覆盖到的那条消息后面画一条分隔线（v2.3）
+            "record": record.map { ["through": $0.throughID.uuidString, "count": $0.messageCount, "text": $0.text] as [String: Any] }
+                ?? NSNull(),
         ]
     }
 

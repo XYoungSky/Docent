@@ -351,3 +351,35 @@ struct RecordRequestTests {
         #expect(full.estimatedTokens > slim.estimatedTokens)
     }
 }
+
+/// 手动压缩（v2.3）：保留最后一轮问答，整理它前面的。
+@Suite("手动压缩上下文")
+struct CompactionTargetTests {
+    private func turn(_ q: String, _ a: String, error: String? = nil) -> [ChatMessage] {
+        var reply = ChatMessage(role: .assistant, content: a)
+        reply.error = error
+        return [ChatMessage(role: .user, content: q), reply]
+    }
+
+    @Test("整理到倒数第二轮的回答为止")
+    func keepsLastExchange() throws {
+        let past = turn("q1", "a1") + turn("q2", "a2") + turn("q3", "a3")
+        let target = try #require(PromptBuilder.compactionTarget(past))
+        #expect(target.id == past[3].id)
+    }
+
+    @Test("只有一轮问答时没什么可压缩")
+    func nothingToCompact() {
+        #expect(PromptBuilder.compactionTarget([]) == nil)
+        #expect(PromptBuilder.compactionTarget(turn("q1", "a1")) == nil)
+        // 出错、没有回答的不算一轮
+        #expect(PromptBuilder.compactionTarget(turn("q1", "a1") + turn("q2", "", error: "boom")) == nil)
+    }
+
+    @Test("最后一条是还没回答的提问：保留最后一轮完整的问答")
+    func trailingQuestion() throws {
+        let past = turn("q1", "a1") + turn("q2", "a2") + [ChatMessage(role: .user, content: "q3")]
+        let target = try #require(PromptBuilder.compactionTarget(past))
+        #expect(target.id == past[1].id)
+    }
+}

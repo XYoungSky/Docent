@@ -143,6 +143,14 @@ enum PromptBuilder {
         return dropped > 0 ? turns[dropped - 1] : nil
     }
 
+    /// 手动压缩（v2.3）整理到哪条消息为止：最后一轮问答原样保留，整理它前面的最后一条有效消息为止。
+    /// 前面没有完整的问答时返回 nil（没什么可压缩的）。
+    static func compactionTarget(_ past: [ChatMessage]) -> ChatMessage? {
+        let turns = validTurns(past)
+        guard turns.count >= 4 else { return nil }
+        return turns[turns.count - 3]
+    }
+
     /// 整理学习记录的请求：和平常一样的系统提示（含旧记录）与历史，末尾追加整理指令。
     /// - Parameter includeCourseware: 整理用的模型和聊天模型不同时传 false。换了模型缓存本来就命中不了，
     ///   带课件全文只会多花钱，轻量模型的上下文窗口还可能放不下；这时系统提示只有课件标题和旧记录。

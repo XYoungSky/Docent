@@ -62,6 +62,8 @@ struct ChatPanel: View {
             PopMenuItem(tr("无衬线", "Sans Serif"), checked: !settings.chatSerif) { settings.chatSerif = false },
             PopMenuItem(tr("衬线", "Serif"), checked: settings.chatSerif) { settings.chatSerif = true },
             .separator,
+            PopMenuItem(tr("压缩上下文", "Compact Context"), icon: "arrow.down.right.and.arrow.up.left",
+                        enabled: model.chat.canCompact) { model.chat.compactNow() },
             PopMenuItem(tr("清空对话…", "Clear Chat…"), icon: "trash", destructive: true, enabled: model.chat.hasMessages) { confirmClear() },
             PopMenuItem(tr("学习路线图", "Study Roadmap"), icon: "map", shortcut: ShortcutStore.shared.label(for: .roadmap),
                         enabled: model.reader != nil) { RoadmapWindow.shared.show() },

@@ -8,13 +8,15 @@ struct ContextMeter: View {
 
     var body: some View {
         let chat = model.chat
-        if let report = chat.report {
+        // 还没发过请求时没有用量数据，但有对话就显示：刚打开的长对话也能压缩、看学习记录
+        if chat.report != nil || chat.hasMessages {
+            let report = chat.report
             Button {
                 showing.toggle()
             } label: {
                 HStack(spacing: 4) {
-                    Ring(fraction: report.windowFraction, busy: chat.isRecording)
-                    Text(StatsFormat.percent(report.windowFraction))
+                    Ring(fraction: report?.windowFraction ?? 0, busy: chat.isRecording)
+                    Text(report.map { StatsFormat.percent($0.windowFraction) } ?? "–")
                         .font(.system(size: 11).monospacedDigit())
                 }
                 .foregroundStyle(Theme.text3)
@@ -22,7 +24,7 @@ struct ContextMeter: View {
             .buttonStyle(TextButtonStyle(font: .system(size: 11)))
             .help(tr("上下文用量与缓存", "Context and cache"))
             .popover(isPresented: $showing, arrowEdge: .bottom) {
-                ContextDetail(report: report, record: chat.record, isRecording: chat.isRecording)
+                ContextDetail(chat: chat, report: report)
             }
         }
     }
@@ -46,10 +48,12 @@ struct ContextMeter: View {
 }
 
 private struct ContextDetail: View {
-    let report: ContextReport
-    let record: StudyRecord?
-    let isRecording: Bool
+    let chat: ChatController
+    let report: ContextReport?
     @ViewState private var showRecord = false
+
+    private var record: StudyRecord? { chat.record }
+    private var isRecording: Bool { chat.isRecording }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -57,24 +61,24 @@ private struct ContextDetail: View {
                 Text(tr("上下文", "Context"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text(summary)
+                Text(report.map(summary) ?? tr("提问后显示每部分的用量", "Usage appears after the next question"))
                     .font(.system(size: 11.5).monospacedDigit())
                     .foregroundStyle(Theme.text3)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(rows, id: \.label) { row in
-                    PartRow(label: row.label, tokens: row.tokens, total: max(report.breakdown.total, 1), color: row.color)
+            if let report {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(rows(report), id: \.label) { row in
+                        PartRow(label: row.label, tokens: row.tokens, total: max(report.breakdown.total, 1), color: row.color)
+                    }
                 }
+
+                Divider()
+                cache(report)
             }
 
             Divider()
-            cache
-
-            if record != nil || isRecording {
-                Divider()
-                recordSection
-            }
+            recordSection
 
             Button(tr("编辑学习档案…", "Edit study notes…")) { SettingsWindow.show(.notes) }
                 .buttonStyle(TextButtonStyle(font: .system(size: 12)))
@@ -84,14 +88,14 @@ private struct ContextDetail: View {
         .background(Theme.panel)
     }
 
-    private var summary: String {
+    private func summary(_ report: ContextReport) -> String {
         let used = TokenEstimate.label(report.usage?.prompt ?? report.estimatedTokens)
         let fraction = StatsFormat.percent(report.windowFraction)
         return tr("上次请求约 \(used)，占上下文窗口 \(TokenEstimate.label(report.window)) 的 \(fraction)",
                   "Last request about \(used), \(fraction) of the \(TokenEstimate.label(report.window)) window")
     }
 
-    private var rows: [(label: String, tokens: Int, color: Color)] {
+    private func rows(_ report: ContextReport) -> [(label: String, tokens: Int, color: Color)] {
         let scale = report.tokenScale
         let b = report.breakdown
         let items: [(String, Int, Color)] = [
@@ -107,11 +111,11 @@ private struct ContextDetail: View {
     }
 
     @ViewBuilder
-    private var cache: some View {
+    private func cache(_ report: ContextReport) -> some View {
         // 每 30 秒刷新一次，判断缓存是否已过期
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             VStack(alignment: .leading, spacing: 4) {
-                Text(cacheLine)
+                Text(cacheLine(report))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.text2)
                 if report.cacheLikelyExpired(at: timeline.date), let lifetime = report.cacheLifetime {
@@ -126,7 +130,7 @@ private struct ContextDetail: View {
         }
     }
 
-    private var cacheLine: String {
+    private func cacheLine(_ report: ContextReport) -> String {
         guard let rate = report.cacheHitRate else { return tr("缓存：等待用量数据", "Cache: awaiting usage") }
         var line = tr("缓存命中 ", "Cache hit ") + StatsFormat.percent(rate)
         if let write = report.usage?.cacheWrite, write > 0 {
@@ -142,6 +146,12 @@ private struct ContextDetail: View {
                 Text(tr("正在将较早的对话整理为学习记录…", "Condensing earlier messages into a study record…"))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.text2)
+            }
+            if let error = chat.compactionError {
+                Text(error)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let record {
                 Button {
@@ -163,6 +173,20 @@ private struct ContextDetail: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 180)
+                }
+            }
+            // 手动压缩（v2.3）：不等超出预算，把最后一轮之前的对话整理进学习记录
+            HStack(spacing: 12) {
+                Button(tr("立即压缩", "Compact Now")) { chat.compactNow() }
+                    .buttonStyle(TextButtonStyle(font: .system(size: 12)))
+                    .disabled(!chat.canCompact)
+                    .help(tr("把最后一轮问答之前的对话整理为学习记录，减少每次请求的长度",
+                             "Condense everything before the last exchange into the study record to shorten each request"))
+                if record != nil {
+                    Button(tr("清除记录", "Clear Record")) { chat.clearRecord() }
+                        .buttonStyle(TextButtonStyle(font: .system(size: 12)))
+                        .disabled(isRecording)
+                        .help(tr("之前整理掉的对话重新作为历史发送", "Send the condensed messages as history again"))
                 }
             }
         }

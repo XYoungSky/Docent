@@ -1261,6 +1261,41 @@
     updateJumpButton();
   }
 
+  // ---------------------------------------------------------------- 学习记录的分隔线
+  // 学习记录覆盖到的那条消息后面画一条分隔线（v2.3）：上面的消息照常显示，只是不再随请求发送；
+  // 点「查看」在原地展开记录的内容。meta.record = {through, count, text}，没有记录时为 null。
+
+  const $recordDivider = document.createElement('div');
+  $recordDivider.className = 'record-divider';
+  $recordDivider.innerHTML = '<div class="record-line"><span class="record-label"></span>' +
+    '<button type="button" class="ghost-btn" data-action="toggle-record"></button></div><div class="record-text md" hidden></div>';
+  let recordShown = '';
+
+  function placeRecordDivider() {
+    const record = state.meta.record;
+    const entry = record && state.entries.get(record.through);
+    if (!entry) {
+      $recordDivider.remove();
+      return;
+    }
+    $recordDivider.querySelector('.record-label').textContent =
+      t(`以上 ${record.count} 条已整理为学习记录`, `${record.count} earlier messages condensed into the study record`);
+    const body = $recordDivider.querySelector('.record-text');
+    $recordDivider.querySelector('[data-action="toggle-record"]').textContent = body.hidden ? t('查看', 'Show') : t('收起', 'Hide');
+    if (!body.hidden && recordShown !== record.text) {
+      body.replaceChildren(renderMarkdown(record.text, { pageLinks: false }));
+      recordShown = record.text;
+    }
+    if (entry.el.nextSibling !== $recordDivider) entry.el.after($recordDivider);
+  }
+
+  function toggleRecord() {
+    const body = $recordDivider.querySelector('.record-text');
+    body.hidden = !body.hidden;
+    recordShown = '';
+    placeRecordDivider();
+  }
+
   // ---------------------------------------------------------------- 空状态
 
   const SUGGESTIONS = [
@@ -1431,6 +1466,9 @@
       case 'quick':
         post({ type: 'quick', action: btn.dataset.quick });
         break;
+      case 'toggle-record':
+        toggleRecord();
+        break;
       default:
         break;
     }
@@ -1493,6 +1531,7 @@
       state.animate = true;
       emptyHTML = '';
       updateEmpty();
+      placeRecordDivider();
       state.follow = true;
       scrollToBottom();
       replay($thread, 'fade');
@@ -1512,6 +1551,7 @@
         setTimeout(() => {
           entry.el.remove();
           updateEmpty();
+          placeRecordDivider();
         }, reduceMotion.matches ? 0 : 180);
       } else {
         updateEmpty();
@@ -1521,6 +1561,7 @@
       state.meta = Object.assign(state.meta, meta);
       applyMeta();
       if (state.entries.size === 0) updateEmpty();
+      placeRecordDivider();
     },
     renderMarkdown, // 便于调试
   };
