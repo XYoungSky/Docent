@@ -13,6 +13,9 @@ struct LectureChatPane: View {
             LectureComposer(chat: chat)
         }
         .background(Theme.panel)
+        .onChange(of: chat.settings.chatFontSize) { chat.refresh() }
+        .onChange(of: chat.settings.chatSerif) { chat.refresh() }
+        .onChange(of: Localizer.shared.code) { chat.refresh() }
     }
 
     private var header: some View {

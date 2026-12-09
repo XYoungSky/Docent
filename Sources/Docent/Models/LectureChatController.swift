@@ -33,7 +33,7 @@ final class LectureChatController {
         OpenAIClient.stream(config: config, body: body)
     }
 
-    @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored let settings: AppSettings
     @ObservationIgnored private let stats: StatsStore
     @ObservationIgnored private let store: RecordingStore
     @ObservationIgnored private var thread: ChatThread?
@@ -63,6 +63,9 @@ final class LectureChatController {
     }
 
     func requestFocus() { focusRequest += 1 }
+
+    /// 字号、字体、界面语言变了：网页重新显示一遍。
+    func refresh() { pushAll() }
 
     // MARK: - 选中的录音
 
