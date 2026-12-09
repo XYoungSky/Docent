@@ -1,6 +1,6 @@
 // 课堂录音窗口：左边是录音列表（按课程分组），右边是回放、转写，以及整理出的补充要点和课程安排。
 // 原生端调用：
-//   Recordings.setList({lang, items, selected, recordShortcut, collapsedGroups?, listHidden?})
+//   Recordings.setList({lang, items, selected, recordShortcut, collapsedGroups?, listHidden?, chatOpen?})
 //     items: [{id, title, course, tags, startedAt(毫秒), duration(秒), status, organized, elapsed?, progress?}]
 //       status: 'recording' | 'importing' | 'transcribing' | 'ready'
 //       elapsed: 正在录音时已录的秒数；progress: 正在导入时的进度（0…1）
@@ -21,7 +21,7 @@
 //   Recordings.setLive({text, volatile})  正在录音时的实时字幕
 //   Recordings.toast(message)
 // 发回原生端（messageHandlers.recordings）：
-//   ready / import / play / pause / seek {time, play} / rate {rate} / openPage {deck, page}
+//   ready / import / play / pause / seek {time, play} / rate {rate} / openPage {deck, page} / toggleChat（开关录音问答）
 //   layout {collapsedGroups, listHidden}：分组折叠、列表收起变了，原生端记下来
 //   带 id 的：select / organize / organizeConfirm {decks} / organizeCancel / rename / suggestTitle / editTags / reveal / retranscribe
 //     / exportAudio / exportTab {tab} / delete
@@ -50,6 +50,7 @@
     import: '<svg viewBox="0 0 16 16"><path d="M8 2.5V10M5 7l3 3 3-3"/><path d="M3 9.5v3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3"/></svg>',
     chevron: '<svg viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>',
     sidebar: '<svg viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M6.2 2.8v10.4"/></svg>',
+    chat: '<svg viewBox="0 0 16 16"><path d="M2.5 4.2c0-.9.7-1.7 1.7-1.7h7.6c1 0 1.7.8 1.7 1.7v5c0 .9-.7 1.7-1.7 1.7H7.2L4.4 13v-2.1h-.2c-1 0-1.7-.8-1.7-1.7z"/><path d="M5.6 6.7h4.8"/></svg>',
     mic: '<svg viewBox="0 0 20 20"><rect x="7.2" y="2.5" width="5.6" height="9.5" rx="2.8"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5"/></svg>',
   };
 
@@ -281,6 +282,18 @@
     $('toggle-list').title = label;
     $('toggle-list').setAttribute('aria-label', label);
     $('toggle-list').setAttribute('aria-pressed', String(!hidden));
+  }
+
+  /** 右侧的录音问答开着没有（v2.3）：开关由 App 管，这里只显示按钮的状态。 */
+  let chatOpen = false;
+  function setChatOpen(open) {
+    chatOpen = open;
+    const button = $('toggle-chat');
+    const label = open ? t('隐藏录音问答', 'Hide Questions') : t('就这节课提问', 'Ask About This Lecture');
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', String(open));
+    button.classList.toggle('open', open);
   }
 
   /**
@@ -1197,6 +1210,12 @@
     setListHidden(listHidden, false);
     $('empty-import').addEventListener('click', importAudio);
     $('more').innerHTML = ICON.more;
+    $('toggle-chat').innerHTML = ICON.chat;
+    $('toggle-chat').addEventListener('click', () => {
+      post({ type: 'toggleChat' });
+      if (!native) setChatOpen(!chatOpen);
+    });
+    setChatOpen(chatOpen);
     $('play').addEventListener('click', togglePlay);
     $('back').addEventListener('click', () => seek(displayTime() - 15));
     $('forward').addEventListener('click', () => seek(displayTime() + 15));
@@ -1253,6 +1272,7 @@
       if ('recordShortcut' in payload) recordShortcut = payload.recordShortcut || null;
       if (payload.collapsedGroups) collapsedGroups = new Set(payload.collapsedGroups);
       if ('listHidden' in payload) setListHidden(!!payload.listHidden, false);
+      if ('chatOpen' in payload) setChatOpen(!!payload.chatOpen);
       items = payload.items || [];
       // 新开始录音、导入的录音，以及从别处（课件上的批注）选中的录音：在折叠的分组里时展开
       const active = new Set(items.filter((item) => item.status === 'recording' || item.status === 'importing').map((item) => item.id));

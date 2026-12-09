@@ -121,11 +121,12 @@ final class ChatController {
         guard let reader, let current = thread, let next = store.loadArchived(id, for: reader.sourceURL) else { return }
         interruptForSwitch()
         archiveCurrent()
-        store.deleteArchived(id, for: reader.sourceURL)
         var chosen = next
         chosen.lastPage = current.lastPage
         show(chosen)
+        // 先写成当前会话再从历史里删（写入队列按顺序执行），中途退出也不会丢
         persist()
+        store.deleteArchived(id, for: reader.sourceURL)
         loadSessions()
     }
 
@@ -290,30 +291,8 @@ final class ChatController {
 
     // MARK: - 流式请求
 
-    /// 一次请求的可调整项。请求因参数问题被拒绝时，按 `recovery` 调整后重试。
-    private struct Attempt {
-        var withImage = true
-        var sendMaxTokens = true
-        /// 上下文超长又读不出真实上限时，按比例缩小预算。
-        var budgetScale = 1.0
-        var retries = 0
-        /// 原因不明时试探着去掉了截图 / max_tokens：重试成功后才记下来，避免误判后永久生效。
-        var guessedNoVision = false
-        var guessedNoMaxTokens = false
-    }
-
-    /// 已经组装好的请求，以及出错时判断原因、成功后校准估算需要的信息。
-    private struct PreparedRequest {
-        var body: Data
-        var optionalParameters: [String]
-        var maxTokens: Int?
-        var sentImage: Bool
-        /// 不含截图的 token 估算（未经校准）。
-        var estimatedTokens: Int
-    }
-
-    /// 没有学到上限时 max_tokens 最多发这么多：足够长的讲解，又不至于在按 max_tokens 计算限额的服务上占用太多。
-    private static let defaultMaxOutput = 32_768
+    private typealias Attempt = ChatAttempt
+    private typealias PreparedRequest = ChatPreparedRequest
 
     private func startStream(auto: Bool, attempt: Attempt = Attempt()) {
         guard let reader, let questionIndex = messages.indices.last, messages[questionIndex].role == .user else { return }
@@ -381,16 +360,8 @@ final class ChatController {
         persist()
         let built = PromptBuilder.requestMessages(history: Array(messages[historyStart...questionIndex]), context: context)
 
-        // max_tokens：把上下文窗口里输入用剩的部分留给回答（留 10% 余量），并受这个模型已知的上限约束。
-        // 不发送时服务商用自己的默认值，往往远小于留出的空间，回答容易被截断。
-        var maxTokens: Int?
-        if attempt.sendMaxTokens, quirks.maxOutput != 0 {
-            let window = settings.contextWindow(config.providerID, config.model)
-            let input = Int(Double(built.estimatedTokens) * tokenScale) + (image == nil ? 0 : TokenEstimate.image)
-            let room = window - input * 11 / 10 - 512
-            let cap = settings.outputCap(config.providerID, config.model, limit: quirks.maxOutput ?? Self.defaultMaxOutput)
-            if room >= 1_024 { maxTokens = min(room, cap) }
-        }
+        let maxTokens = ChatRecovery.maxTokens(estimatedInput: built.estimatedTokens, hasImage: image != nil, attempt: attempt,
+                                               config: config, settings: settings)
         let options = OpenAIClient.RequestOptions(maxTokens: maxTokens, omit: Set(quirks.omit), cacheKey: cacheKey)
         let body = try OpenAIClient.makeBody(config: config, messages: built.messages, options: options)
         report = ContextReport(breakdown: built.breakdown, budget: context.tokenBudget ?? 0,
@@ -605,56 +576,12 @@ final class ChatController {
         persist()
     }
 
-    /// 请求因参数问题被拒绝（400 类）时，判断原因并给出调整后的重试；不该重试时返回 nil。
-    /// 原因明确的（图片、上下文超长、max_tokens、不认识的参数）立即记下；原因不明的先试探，成功后再记。
     private func recovery(for error: Error, config: ConnectionConfig, attempt: Attempt, request: PreparedRequest?) -> Attempt? {
-        guard attempt.retries < 3, let apiError = error as? APIError, apiError.isBadRequest, let request else { return nil }
-        let model = config.model
-        var next = attempt
-        next.retries += 1
-        next.guessedNoVision = false
-        next.guessedNoMaxTokens = false
-        switch apiError.requestProblem(sentParameters: request.optionalParameters, maxTokens: request.maxTokens) {
-        case .image:
-            guard request.sentImage else { return nil }
-            settings.markNoVision(model)
-            next.withImage = false
-        case .contextLength(let limit):
-            // 读到了真实上限就按它重算；否则（多半是本地估算偏低）缩小预算
-            if limit.map({ settings.recordContextLimit($0, config.providerID, model) }) != true {
-                guard next.budgetScale > 0.3 else { return nil }
-                next.budgetScale *= 0.7
-            }
-        case .maxTokens(let limit):
-            guard request.maxTokens != nil else { return nil }
-            settings.updateQuirks(config.providerID, model) { $0.maxOutput = limit ?? 0 }
-        case .unsupported(let parameter):
-            settings.updateQuirks(config.providerID, model) { $0.omit.append(parameter) }
-        case nil:
-            // 原因不明：依次试探去掉截图、去掉 max_tokens（每次只改一项，才知道是哪一项的问题）
-            if request.sentImage && !attempt.guessedNoVision && attempt.withImage {
-                next.withImage = false
-                next.guessedNoVision = true
-            } else if request.maxTokens != nil {
-                next.withImage = attempt.guessedNoVision ? true : attempt.withImage
-                next.sendMaxTokens = false
-                next.guessedNoMaxTokens = true
-            } else {
-                return nil
-            }
-        }
-        return next
+        ChatRecovery.retry(after: error, config: config, attempt: attempt, request: request, settings: settings)
     }
 
-    /// 请求成功后：确认试探的结果，并用真实的 prompt token 数校准估算。
     private func learn(from reply: ChatMessage, config: ConnectionConfig, attempt: Attempt, request: PreparedRequest?) {
-        guard !reply.content.isEmpty else { return }
-        if attempt.guessedNoVision { settings.markNoVision(config.model) }
-        if attempt.guessedNoMaxTokens { settings.updateQuirks(config.providerID, config.model) { $0.maxOutput = 0 } }
-        // 截图的 token 数各家算法差别很大，只用不带截图的请求来校准
-        if let request, !request.sentImage, let usage = reply.usage {
-            settings.calibrate(config.providerID, config.model, actual: usage.prompt, estimate: request.estimatedTokens)
-        }
+        ChatRecovery.learn(from: reply, config: config, attempt: attempt, request: request, settings: settings)
     }
 
     /// 计入学习统计：只统计有内容的回答。
@@ -705,6 +632,9 @@ final class ChatController {
             showContextMenu(info)
         case .figure(let payload):
             FigurePreview.shared.show(payload, from: web.webView.window, settings: settings)
+        case .ask, .seek, .deckPage:
+            // 录音问答才有的操作
+            break
         }
     }
 
@@ -801,28 +731,10 @@ final class ChatController {
     }
 
     private func dto(_ message: ChatMessage) -> [String: Any] {
-        var dict: [String: Any] = [
-            "id": message.id.uuidString,
-            "role": message.role.rawValue,
-            "content": message.content,
-            "auto": message.isAuto,
-            "streaming": message.id == streamingID,
-            "stopped": message.stopped,
-            "truncated": message.truncated == true,
-        ]
-        if let reasoning = message.reasoning { dict["reasoning"] = reasoning }
-        if let page = message.page { dict["page"] = page }
-        if let model = message.model, !model.isEmpty { dict["model"] = model }
-        if let selection = message.selection { dict["selection"] = selection }
+        var dict = message.webPayload(streaming: message.id == streamingID, status: statuses[message.id])
         if let region = message.region {
             dict["regionPage"] = region.page
             if let thumbnail = thumbnails[message.id] { dict["regionThumb"] = thumbnail } else { loadThumbnail(for: message, region) }
-        }
-        if let error = message.error { dict["error"] = error }
-        if let status = statuses[message.id] { dict["status"] = status }
-        if let usage = message.usage {
-            dict["usage"] = ["prompt": usage.prompt, "completion": usage.completion, "cacheHit": usage.cacheHit ?? 0,
-                             "cacheWrite": usage.cacheWrite ?? 0]
         }
         return dict
     }

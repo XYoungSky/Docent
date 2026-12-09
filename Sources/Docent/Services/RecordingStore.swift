@@ -147,6 +147,26 @@ struct RecordingStore: Sendable {
     }
 }
 
+// MARK: - 录音问答（v2.3）
+
+extension RecordingStore {
+    /// 录音问答的对话，和 AI 面板的对话同一格式。放在录音文件夹里，删录音时一起删掉。
+    static let chatName = "chat.json"
+
+    func chat(_ id: String) -> ChatThread? {
+        readJSON(ChatThread.self, Self.chatName, in: id)
+    }
+
+    /// 录音已经删掉时写不进去，也不会重新建出文件夹（否则列表里会多出一条读不出来的录音）。
+    func saveChat(_ thread: ChatThread, for id: String) {
+        try? writeJSON(thread, Self.chatName, in: id)
+    }
+
+    func deleteChat(_ id: String) {
+        try? FileManager.default.removeItem(at: folder(id).appendingPathComponent(Self.chatName))
+    }
+}
+
 // MARK: - 整理结果（「AI 整理」写在录音文件夹里的文件）
 
 extension RecordingStore {

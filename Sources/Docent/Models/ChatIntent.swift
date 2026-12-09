@@ -81,6 +81,12 @@ extension PromptBuilder {
         return message
     }
 
+    /// 回答被截断后接着写的指令（AI 面板和录音问答共用）。
+    static var continuationPrompt: String {
+        tr("上一条回答达到长度上限，在中途断开了。从断开的地方直接接着写，不要重复已经写过的内容，也不要加开场白。如果正好断在公式、表格、代码块或图（SVG / Mermaid）的中间，就把这一个公式、表格、代码块或图从头完整地重写一遍。",
+           "Your last answer hit the length limit and was cut off. Carry on from exactly where it stopped, without repeating anything or adding an introduction. If it stopped in the middle of a formula, table, code block or diagram (SVG / Mermaid), rewrite that one item in full from the start.")
+    }
+
     private static func baseMessage(for intent: ChatIntent, page: Int) -> ChatMessage {
         switch intent {
         case .explainPage(let auto):
@@ -130,9 +136,7 @@ extension PromptBuilder {
         case .question(let text, let selection, let region):
             return ChatMessage(role: .user, content: text, page: region?.page ?? page, selection: selection, region: region)
         case .continuation:
-            return ChatMessage(role: .user, content: tr("继续", "Continue"), prompt: tr(
-                "上一条回答达到长度上限，在中途断开了。从断开的地方直接接着写，不要重复已经写过的内容，也不要加开场白。如果正好断在公式、表格、代码块或图（SVG / Mermaid）的中间，就把这一个公式、表格、代码块或图从头完整地重写一遍。",
-                "Your last answer hit the length limit and was cut off. Carry on from exactly where it stopped, without repeating anything or adding an introduction. If it stopped in the middle of a formula, table, code block or diagram (SVG / Mermaid), rewrite that one item in full from the start."), page: page)
+            return ChatMessage(role: .user, content: tr("继续", "Continue"), prompt: continuationPrompt, page: page)
         case .quick(let action):
             switch action {
             case .explainPage:

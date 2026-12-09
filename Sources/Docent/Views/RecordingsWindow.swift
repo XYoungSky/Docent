@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
@@ -20,6 +21,29 @@ final class RecordingsWindow: NSObject {
 
     private static let collapsedGroupsKey = "recordings.collapsedGroups"
     private static let listHiddenKey = "recordings.listHidden"
+    /// 右侧的录音问答开着没有（v2.3）。
+    private static let chatOpenKey = "recordings.chatOpen"
+
+    private var split: RecordingsSplitView?
+    /// 录音问答的面板：第一次打开时建，收起后留着，再打开时复用。
+    private var chatHost: NSView?
+    private var chatOpen: Bool { UserDefaults.standard.bool(forKey: Self.chatOpenKey) }
+
+    /// 录音问答（v2.3）。要用到设置和统计，应用模型建好之后才有。
+    private lazy var lectureChat: LectureChatController? = {
+        guard let model = AppModel.shared else { return nil }
+        let chat = LectureChatController(settings: model.settings, stats: model.stats, store: store)
+        chat.onSeek = { [weak self] time in self?.player.seek(to: time, thenPlay: true) }
+        chat.playbackTime = { [weak self] in
+            guard let self, let id = self.selected, self.player.recordingID == id else { return nil }
+            return self.player.state.time
+        }
+        chat.onOpenPage = { path, page in
+            AppModel.shared?.open(deck: URL(fileURLWithPath: path), page: page)
+            NSApp.mainWindow?.makeKeyAndOrderFront(nil)
+        }
+        return chat
+    }()
 
     private var lectures: LectureController? { AppModel.shared?.lectures }
 
@@ -68,6 +92,7 @@ final class RecordingsWindow: NSObject {
         let recordings = sendList()
         guard let recording = recordings.first(where: { $0.id == selected }) else {
             player.stop()
+            lectureChat?.show(nil, blocked: nil)
             return
         }
         sendDetail(recording)
@@ -96,6 +121,7 @@ final class RecordingsWindow: NSObject {
             "selected": selected.map { $0 as Any } ?? NSNull(),
             // 空状态的提示里显示当前的录音快捷键（可以在设置里改，也可以清掉）
             "recordShortcut": ShortcutStore.shared.label(for: .record).map { $0 as Any } ?? NSNull(),
+            "chatOpen": chatOpen,
             "items": recordings.map { recording in
                 let status = status(of: recording)
                 return RecordingsPayload.item(recording, status: status, elapsed: status == .recording ? elapsed : nil,
@@ -126,7 +152,9 @@ final class RecordingsWindow: NSObject {
         }
         var failures: [Int: String] = [:]
         for (job, error) in lectures?.transcription.failures ?? [:] where job.recording == recording.id { failures[job.segment] = error }
-        var payload = RecordingsPayload.detail(recording, lines: store.transcript(recording.id), status: status,
+        let lines = store.transcript(recording.id)
+        lectureChat?.show(recording, blocked: chatBlocked(status: status, hasTranscript: !lines.isEmpty))
+        var payload = RecordingsPayload.detail(recording, lines: lines, status: status,
                                                queued: queued, failures: failures, duration: duration, live: live,
                                                progress: lectures?.importing[recording.id])
         if let result = store.organized(recording.id) { payload["supplements"] = RecordingsPayload.supplements(result) }
@@ -139,6 +167,23 @@ final class RecordingsWindow: NSObject {
         send("Recordings.showDetail", payload)
         // 录音中、导入中的分段还在增加，先不回放
         player.load(status == .recording || status == .importing ? nil : recording, store: store)
+    }
+
+    /// 录音问答现在为什么不能提问：录音、导入、转写还没完成时转写还在变，系统提示没法保持不变。
+    private func chatBlocked(status: RecordingsPayload.Status, hasTranscript: Bool) -> String? {
+        switch status {
+        case .recording: tr("正在录音。录音结束、转写完成后可以就这节课提问。", "Recording. You can ask about it once it’s transcribed.")
+        case .importing: tr("正在导入。转写完成后可以就这节课提问。", "Importing. You can ask about it once it’s transcribed.")
+        case .transcribing: tr("正在转写。转写完成后可以就这节课提问。", "Transcribing. You can ask about it once that finishes.")
+        case .ready:
+            if !hasTranscript {
+                tr("这条录音没有转写内容，无法提问。", "This recording has no transcript to ask about.")
+            } else if AppModel.shared?.settings.canRequest(.lectureChat) != true {
+                tr("尚未设置 API Key，请在「设置 → 模型」中填写。", "No API key. Add one in Settings → Model.")
+            } else {
+                nil
+            }
+        }
     }
 
     /// 录音时每秒更新一次列表里的时长。
@@ -195,6 +240,7 @@ final class RecordingsWindow: NSObject {
         case "exportTab": if let id { exportTab(id, tab: dict["tab"] as? String ?? "transcript") }
         case "delete": if let id { delete(id) }
         case "import": chooseImport()
+        case "toggleChat": setChatOpen(!chatOpen)
         case "retranscribe": if let id { retranscribe(id) }
         default: break
         }
@@ -384,6 +430,7 @@ final class RecordingsWindow: NSObject {
                 guard response == .alertFirstButtonReturn, let self else { return }
                 if self.player.recordingID == id { self.player.stop() }
                 if self.lectures?.organizing[id] != nil { self.lectures?.cancelOrganize(id) }
+                self.lectureChat?.forget(id)
                 try? self.store.delete(id)
                 if self.selected == id { self.selected = nil }
                 self.reload()
@@ -394,11 +441,15 @@ final class RecordingsWindow: NSObject {
 
     // MARK: - 窗口
 
+    private static let minSize = NSSize(width: 640, height: 440)
+
     private func makePanel() -> FloatingPanel {
         let size = NSSize(width: 940, height: 660)
         let webView = PanelWebView.make(size: size, handler: "recordings") { [weak self] body in self?.receive(body) }
-        let panel = FloatingPanel.make(size: size, minSize: NSSize(width: 640, height: 440), title: tr("课堂录音", "Lectures"),
-                                       background: Theme.panelNSColor, content: webView)
+        let split = RecordingsSplitView(list: webView)
+        let panel = FloatingPanel.make(size: size, minSize: Self.minSize, title: tr("课堂录音", "Lectures"),
+                                       background: Theme.panelNSColor, content: split)
+        self.split = split
         panel.onClose = { [weak self] in
             self?.player.pause()
             self?.ticker?.invalidate()
@@ -408,7 +459,43 @@ final class RecordingsWindow: NSObject {
         self.panel = panel
         self.webView = webView
         webView.loadWebPage("recordings.html")
+        if chatOpen { showChat(focus: false) }
         return panel
+    }
+
+    // MARK: - 录音问答（v2.3）
+
+    private func setChatOpen(_ open: Bool) {
+        UserDefaults.standard.set(open, forKey: Self.chatOpenKey)
+        if open { showChat(focus: true) } else { hideChat() }
+        sendList(reading: false)
+    }
+
+    private func showChat(focus: Bool) {
+        guard let split, let panel, let chat = lectureChat else { return }
+        let host = chatHost ?? NSHostingView(rootView: LectureChatPane(chat: chat, bridge: chat.prepareWeb()) { [weak self] in
+            self?.setChatOpen(false)
+        })
+        chatHost = host
+        // 窗口不够宽时往两边加宽，录音那边不被挤窄
+        let needed = split.widthWithPane
+        panel.minSize = NSSize(width: RecordingsSplitView.listMinWidth + RecordingsSplitView.paneMinWidth + split.dividerThickness,
+                               height: Self.minSize.height)
+        if panel.frame.width < needed {
+            var frame = panel.frame
+            let visible = panel.screen?.visibleFrame ?? frame
+            frame.size.width = min(needed, visible.width)
+            frame.origin.x = min(max(frame.origin.x - (frame.width - panel.frame.width) / 2, visible.minX), visible.maxX - frame.width)
+            panel.setFrame(frame, display: true, animate: panel.isVisible)
+        }
+        split.showPane(host)
+        if focus { chat.requestFocus() }
+    }
+
+    private func hideChat() {
+        split?.hidePane()
+        panel?.minSize = Self.minSize
+        panel?.makeFirstResponder(webView)
     }
 
     /// 第一次打开放在主窗口中间偏右；之后记住用户放的位置。

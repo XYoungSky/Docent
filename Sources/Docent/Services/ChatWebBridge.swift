@@ -13,6 +13,12 @@ enum WebEvent {
     case contextMenu(WebContextInfo)
     /// 点按图表放大查看。
     case figure([String: Any])
+    /// 录音问答（v2.3）：点空状态里的建议问题。
+    case ask(String)
+    /// 录音问答：点回答里的录音时间 [mm:ss]（秒）。
+    case seek(Double)
+    /// 录音问答：点回答里的「课件名 第 N 页」（课件在 meta.decks 里的序号，页码从 1 开始）。
+    case deckPage(Int, Int)
 }
 
 /// 讲解区右键时网页回传的信息。
@@ -23,6 +29,10 @@ struct WebContextInfo {
     var messageID: UUID?
     var isAssistant: Bool
     var page: Int?
+    /// 录音问答：右键点在录音时间上（秒）。
+    var time: Double?
+    /// 录音问答：右键点在课件页上时，课件在 meta.decks 里的序号。
+    var deck: Int?
 }
 
 /// 讲解面板的 WKWebView 与 Swift 之间的桥。
@@ -89,10 +99,18 @@ final class ChatWebBridge: NSObject {
                 link: (dict["link"] as? String).flatMap(URL.init(string:)),
                 messageID: (dict["id"] as? String).flatMap(UUID.init),
                 isAssistant: dict["role"] as? String == "assistant",
-                page: dict["page"] as? Int
+                page: dict["page"] as? Int,
+                time: (dict["time"] as? NSNumber)?.doubleValue,
+                deck: dict["deck"] as? Int
             )))
         case "figure":
             onEvent?(.figure(dict))
+        case "ask":
+            if let text = dict["text"] as? String, !text.isEmpty { onEvent?(.ask(text)) }
+        case "seek":
+            if let time = (dict["time"] as? NSNumber)?.doubleValue { onEvent?(.seek(time)) }
+        case "deckPage":
+            if let deck = dict["deck"] as? Int, let page = dict["page"] as? Int { onEvent?(.deckPage(deck, page)) }
         case "log":
             NSLog("Docent web: \(dict["message"] ?? "")")
         default:

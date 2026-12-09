@@ -322,7 +322,7 @@ private struct SelectionPreview: View {
 }
 
 /// 只有按下缩放反馈的按钮样式。
-private struct PressStyle: ButtonStyle {
+struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.9 : 1)

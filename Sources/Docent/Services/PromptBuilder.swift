@@ -542,3 +542,224 @@ enum PromptBuilder {
         return included
     }
 }
+
+// MARK: - 录音问答（v2.3）
+//
+// 和讲解课件用同样的规则保证前缀缓存：
+// - 系统提示只由这条录音的内容（转写、纠正版、整理结果、确认过的课件）和预算决定，不随提问、播放位置变化；
+//   写作说明在前，对所有录音逐字相同，这节课的材料放在最后。
+// - 播放到哪里附在当轮提问里，提问按发出时的 `sentText` 原样作为历史发送；
+// - 历史超长时整块丢掉较早的一段（`historyWindow`）。
+// 不做学习记录：整理会在用户没有提问时把转写再发一次，不符合硬性原则第 2 条。
+
+extension PromptBuilder {
+    /// 一条录音的问答上下文。
+    struct LectureContext {
+        var title: String
+        var date: Date
+        var duration: Double
+        /// 课程编号（录音的第一个标签）。
+        var course: String?
+        /// 转写，按录音时间；纠正过的句子已经换成纠正后的文字。
+        var transcript: [LectureOrganizer.TimedLine]
+        /// 有没有参照课件纠正过。
+        var corrected = false
+        /// 「AI 整理」找出的补充要点和课程安排。
+        var notes: [LectureOrganizer.Supplement] = []
+        /// 整理时确认过的课件和它们的文字。
+        var decks: [LectureOrganizer.Deck] = []
+        var historyLimit: Int
+        /// 整个请求最多使用的 token 数；为空时不限制。
+        var tokenBudget: Int?
+        var english: Bool
+
+        /// 这节课的材料（转写、整理结果、课件）最多占预算的四分之三，剩下的给历史和当轮提问。
+        /// 只取决于设置和模型，不随对话变化，系统提示因此保持稳定。
+        var materialTokenBudget: Int? {
+            tokenBudget.map { max(4_000, $0 * 3 / 4 - 1_500) }
+        }
+
+        var historyChunkBudget: Int? {
+            tokenBudget.map { max(1_000, $0 - (materialTokenBudget ?? 0)) }
+        }
+    }
+
+    /// 录音问答的请求：系统提示 + 历史 + 当轮提问。当轮提问必须已经写好 `sentText`（`lectureQuestion`）。
+    static func lectureRequest(history: [ChatMessage], context: LectureContext) -> Request {
+        let system = lectureSystemPrompt(context)
+        var result: [[String: Any]] = [["role": "system", "content": system]]
+        var breakdown = Breakdown()
+        breakdown.instructions = TokenEstimate.of(system) + 4
+        guard let current = history.last, current.role == .user else {
+            return Request(messages: result, estimatedTokens: breakdown.total, breakdown: breakdown)
+        }
+        let text = current.sentText ?? current.content
+        let historyBudget = context.tokenBudget.map {
+            max(0, $0 - TokenEstimate.of(system) - max(TokenEstimate.of(text), Self.questionAllowance))
+        }
+        let window = historyWindow(Array(history.dropLast()), limit: context.historyLimit,
+                                   tokenBudget: historyBudget, chunkBudget: context.historyChunkBudget)
+        for message in window {
+            let content = historyText(message)
+            result.append(["role": message.role.rawValue, "content": content])
+            breakdown.history += TokenEstimate.of(content) + 4
+        }
+        breakdown.question = TokenEstimate.of(text) + 4
+        result.append(["role": "user", "content": text])
+        return Request(messages: result, estimatedTokens: breakdown.total, breakdown: breakdown)
+    }
+
+    /// 当轮提问发出的文字：播放器停在这条录音的某处时，告诉模型学生听到了哪里（“刚才老师说的”指的就是那附近）。
+    static func lectureQuestion(_ text: String, playback: Double?, english: Bool) -> String {
+        guard let playback, playback >= 1 else { return text }
+        let clock = LectureOrganizer.clock(playback)
+        return (english ? "[I'm at \(clock) in the recording]" : "【我听到录音的 \(clock)】") + "\n\n" + text
+    }
+
+    // 写法同讲解课件的系统提示：连贯的段落，不套角色，只交代任务、材料和写法。
+    static func lectureSystemPrompt(_ context: LectureContext) -> String {
+        let english = context.english
+        let instructions = english
+            ? """
+              You are helping a student review a recorded lecture. Below are the lecture's transcript, the points the lecturer made that are not on the slides along with the course arrangements they announced (when the lecture has been organized), and the text of the slides used. Answer the student's questions from these materials. If the lecture did not cover something, say so; you may add what you know, but make clear which parts are your own addition. The transcript comes from speech recognition, so read misheard words and slips of the tongue for their meaning rather than quoting them verbatim.
+
+              When you refer to something the lecturer said, give the recording time in square brackets exactly as the transcript writes it, such as [12:05] or [1:02:03]; the student can click it to play that moment. When you refer to the slides, name the deck and the page, such as “04-processes, page 3”.
+
+              Write in Markdown and set formulas in LaTeX ($…$ inline, $$…$$ on their own line). Be direct and concrete, and let the question decide the length.
+              """
+            : """
+              你在帮学生复习一节课堂录音。下面是这节课的转写、整理出的老师讲了但课件上没有的内容和老师交代的课程安排（整理过时才有），以及这节课用到的课件文字。请根据这些材料回答学生的问题；材料里没有的，说明这节课没有讲到，可以用自己的知识补充，但要说清楚哪些是补充的。转写是语音识别的结果，听错的词和口误按意思理解，不要逐字照搬。
+
+              提到老师说过的话时，用方括号写出录音时间，写法和转写里一样，例如 [12:05] 或 [1:02:03]，学生点一下就能跳到那里回放。提到课件时写出课件名和页码，例如「04-processes 第 3 页」。
+
+              用 Markdown 回答，公式用 LaTeX（行内 $…$，独立成行 $$…$$）。回答直接、具体，篇幅由问题决定。
+              """
+        let material = lectureMaterial(context)
+        return instructions + "\n\n" + material
+    }
+
+    /// 这节课的材料：概况、转写、整理结果、课件文字。超出预算时先缩短课件每页的字数、再省略课件，
+    /// 最后才截短转写（保留开头，注明从哪里起省略）。截取只由内容和预算决定，同样的输入得到同样的文字。
+    static func lectureMaterial(_ context: LectureContext) -> String {
+        let english = context.english
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: english ? "en_US" : "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("yMMMdEEE")
+        var header = [english ? "Title: \(context.title)" : "标题：\(context.title)",
+                      english ? "Recorded: \(formatter.string(from: context.date)), \(LectureOrganizer.clock(context.duration)) long"
+                              : "录音时间：\(formatter.string(from: context.date))，时长 \(LectureOrganizer.clock(context.duration))"]
+        if let course = context.course { header.append(english ? "Course: \(course)" : "课程：\(course)") }
+        let lecture = "<lecture>\n" + header.joined(separator: "\n") + "\n</lecture>"
+
+        let notes = lectureNotes(context)
+        let budget = context.materialTokenBudget.map { $0 - TokenEstimate.of(lecture) - TokenEstimate.of(notes) }
+
+        var paragraphs = lectureParagraphs(context.transcript)
+        var transcriptCost = paragraphs.reduce(0) { $0 + TokenEstimate.of($1) + 1 }
+        var omittedFrom: Double?
+        if let budget, transcriptCost > budget, !paragraphs.isEmpty {
+            // 转写放不下：保留开头能放下的部分
+            var kept: [String] = []
+            var cost = 0
+            for (index, paragraph) in paragraphs.enumerated() {
+                let next = TokenEstimate.of(paragraph) + 1
+                if cost + next > budget {
+                    omittedFrom = lectureParagraphStarts(context.transcript)[safe: index]
+                    break
+                }
+                kept.append(paragraph)
+                cost += next
+            }
+            paragraphs = kept
+            transcriptCost = cost
+        }
+        var transcript = paragraphs.joined(separator: "\n")
+        if paragraphs.isEmpty && context.transcript.isEmpty {
+            transcript = english ? "(No transcript.)" : "（没有转写。）"
+        }
+        if let omittedFrom {
+            transcript += "\n" + (english ? "(The transcript from \(LectureOrganizer.clock(omittedFrom)) on is omitted for length.)"
+                                         : "（\(LectureOrganizer.clock(omittedFrom)) 之后的转写因篇幅所限省略。）")
+        }
+        let transcriptNote = context.corrected
+            ? (english ? "corrected against the slides once; errors may remain" : "已参照课件纠正过一遍，仍可能有错")
+            : (english ? "speech recognition, may contain misheard words" : "语音识别的结果，可能有听错的词")
+        var sections = [lecture, "<transcript note=\"\(transcriptNote)\">\n\(transcript)\n</transcript>"]
+        if !notes.isEmpty { sections.append(notes) }
+
+        if !context.decks.isEmpty {
+            let room = budget.map { $0 - transcriptCost }
+            var pageLimit = 1_200
+            var slides = LectureOrganizer.courseware(context.decks, pageLimit: pageLimit, english: english)
+            while let room, TokenEstimate.of(slides) > room, pageLimit > 150 {
+                pageLimit = pageLimit * 7 / 10
+                slides = LectureOrganizer.courseware(context.decks, pageLimit: pageLimit, english: english)
+            }
+            if let room, TokenEstimate.of(slides) > room {
+                sections.append(english ? "<courseware>\n(The slides are omitted for length.)\n</courseware>"
+                                        : "<courseware>\n（课件文字因篇幅所限省略。）\n</courseware>")
+            } else {
+                sections.append("<courseware>\n\(slides)\n</courseware>")
+            }
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    /// 整理结果：补充要点和课程安排，带录音时间和对应的课件页。
+    private static func lectureNotes(_ context: LectureContext) -> String {
+        guard !context.notes.isEmpty else { return "" }
+        let english = context.english
+        let titles = Dictionary(context.decks.map { ($0.path, $0.title) }, uniquingKeysWith: { first, _ in first })
+        func line(_ item: LectureOrganizer.Supplement) -> String {
+            var text = "- [\(LectureOrganizer.clock(item.time))] \(item.point)"
+            if let deck = item.deck, let title = titles[deck] ?? Optional(URL(fileURLWithPath: deck).deletingPathExtension().lastPathComponent) {
+                text += item.page.map { english ? " (\(title), page \($0))" : "（\(title) 第 \($0) 页）" } ?? (english ? " (\(title))" : "（\(title)）")
+            }
+            return text
+        }
+        let supplements = context.notes.filter { $0.kind == .supplement }.map(line)
+        let arrangements = context.notes.filter { $0.kind == .arrangement }.map(line)
+        var parts: [String] = []
+        if !supplements.isEmpty {
+            parts.append((english ? "Not on the slides:\n" : "课件上没有的内容：\n") + supplements.joined(separator: "\n"))
+        }
+        if !arrangements.isEmpty {
+            parts.append((english ? "Course arrangements:\n" : "课程安排：\n") + arrangements.joined(separator: "\n"))
+        }
+        return "<notes>\n" + parts.joined(separator: "\n\n") + "\n</notes>"
+    }
+
+    /// 转写按大约 30 秒并成一段，段首写录音时间：比每句都标时间省不少 token，引用时也够准。
+    static func lectureParagraphs(_ lines: [LectureOrganizer.TimedLine]) -> [String] {
+        lectureGroups(lines).map { group in
+            "[\(LectureOrganizer.clock(group[0].time))] " + group.map(\.text).joined(separator: " ")
+        }
+    }
+
+    private static func lectureParagraphStarts(_ lines: [LectureOrganizer.TimedLine]) -> [Double] {
+        lectureGroups(lines).map { $0[0].time }
+    }
+
+    private static func lectureGroups(_ lines: [LectureOrganizer.TimedLine]) -> [[LectureOrganizer.TimedLine]] {
+        var groups: [[LectureOrganizer.TimedLine]] = []
+        var current: [LectureOrganizer.TimedLine] = []
+        var chars = 0
+        for line in lines {
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            if let first = current.first, line.time - first.time >= 30 || chars >= 600 {
+                groups.append(current)
+                current = []
+                chars = 0
+            }
+            current.append(LectureOrganizer.TimedLine(time: line.time, text: text, segment: line.segment, start: line.start))
+            chars += text.count
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

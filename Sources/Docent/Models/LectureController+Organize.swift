@@ -252,7 +252,8 @@ extension LectureController {
     }
 
     /// 课件全文：有提取缓存就用缓存；大部分页有文字层时直接读；扫描件才做 OCR（比较慢，结果会缓存）。
-    private static func fullText(_ deck: URL) async -> [String]? {
+    /// 录音问答也用它读确认过的课件。
+    static func fullText(_ deck: URL) async -> [String]? {
         guard let pdf = LectureOrganizer.pdfURL(for: deck) else { return nil }
         if let cached = TextExtractor.cached(for: pdf) { return cached.pages }
         if let quick = LectureOrganizer.quickText(deck), !quick.isEmpty,

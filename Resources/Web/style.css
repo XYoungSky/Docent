@@ -294,6 +294,11 @@ body.is-empty .edge-fade { display: none; }
 .md a { color: var(--accent); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
 .md a.page-ref { cursor: pointer; }
+/* 录音问答（v2.3）：回答里的录音时间，点一下跳到那里回放 */
+.md a.time-ref {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
 
 .md blockquote {
   margin: 1em 0;
@@ -661,11 +666,16 @@ body.is-empty .edge-fade { display: none; }
 .suggestion:hover { background: var(--fill-2); color: var(--fg); transform: translateY(-1px); }
 .suggestion:active { transform: translateY(0) scale(0.97); }
 
-/* 空状态最多四个子元素：图标、课件名、页数、建议按钮（renderer.js 的 emptyContent） */
+/* 录音问答的空状态：提问时会发出什么、为什么现在不能提问 */
+#empty p.lecture-note { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 320px; }
+.suggestions + p.lecture-note { margin-top: 18px; }
+
+/* 空状态最多五个子元素：图标、课件名、页数、建议按钮、说明（renderer.js 的 emptyContent、lectureEmpty） */
 #empty.show > * { animation: rise 0.5s var(--ease-out) both; }
 #empty.show > :nth-child(2) { animation-delay: 0.04s; }
 #empty.show > :nth-child(3) { animation-delay: 0.08s; }
 #empty.show > :nth-child(4) { animation-delay: 0.12s; }
+#empty.show > :nth-child(5) { animation-delay: 0.16s; }
 .suggestion svg { width: 14px; height: 14px; color: var(--muted); }
 
 /* ---------------------------------------------------------------- 回到底部 */

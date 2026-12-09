@@ -366,7 +366,99 @@
     return nodes;
   }
 
+  // ---------------------------------------------------------------- 录音问答的链接（v2.3）
+  // 回答里的 [mm:ss] 跳到录音的这个时间；「课件名 第 N 页」打开那份课件。只有一份课件时，单写的“第 N 页”也算它的。
+
+  const TIME_RE = /\[(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*[-–—~～]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]/g;
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let deckRe = null;
+  let deckReKey = '';
+
+  /** 「课件名」后面跟着页码（第 N 页、page N、p. N、slide N），中间可以有引号、逗号、空格；前面的引号也算进链接，括号才成对。 */
+  function deckPattern() {
+    const decks = state.meta.decks || [];
+    const key = decks.map((d) => d.title).join('\n');
+    if (key !== deckReKey) {
+      deckReKey = key;
+      const titles = decks.map((d, i) => ({ t: d.title, i })).filter((d) => d.t).sort((a, b) => b.t.length - a.t.length);
+      deckRe = titles.length
+        ? new RegExp(`[「『《“"‘']?(${titles.map((d) => escapeRe(d.t)).join('|')})[\\s」』》”"'’,，:：、的]*(?:第\\s*(\\d{1,4})\\s*页|(?:[Pp]age|[Ss]lide|[Pp]\\.)\\s?(\\d{1,4})\\b)`, 'g')
+        : null;
+    }
+    return deckRe;
+  }
+
+  /** 把一个文字节点里匹配 `re` 的部分换成链接；`make(match)` 返回链接元素或 null（不换）。 */
+  function linkify(node, re, make) {
+    const text = node.nodeValue;
+    re.lastIndex = 0;
+    if (!re.test(text)) return;
+    re.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    let m;
+    while ((m = re.exec(text))) {
+      const a = make(m);
+      if (!a) continue;
+      frag.append(text.slice(last, m.index));
+      a.textContent = m[0];
+      frag.append(a);
+      last = m.index + m[0].length;
+    }
+    if (last === 0) return;
+    frag.append(text.slice(last));
+    node.replaceWith(frag);
+  }
+
+  function linkifyLecture(root) {
+    const duration = state.meta.duration || 0;
+    const decks = state.meta.decks || [];
+    for (const node of textNodes(root, NO_LINKIFY)) {
+      linkify(node, TIME_RE, (m) => {
+        const time = m[3] !== undefined ? +m[1] * 3600 + +m[2] * 60 + +m[3] : +m[1] * 60 + +m[2];
+        if (time > duration + 5) return null;
+        const a = document.createElement('a');
+        a.className = 'time-ref';
+        a.dataset.time = String(time);
+        a.title = t('从这里播放', 'Play from here');
+        return a;
+      });
+    }
+    const re = deckPattern();
+    if (re) {
+      for (const node of textNodes(root, NO_LINKIFY)) {
+        linkify(node, re, (m) => {
+          const index = decks.findIndex((d) => d.title === m[1]);
+          const page = parseInt(m[2] || m[3], 10);
+          if (index < 0 || !page || page > decks[index].pageCount) return null;
+          return deckLink(index, page);
+        });
+      }
+    }
+    if (decks.length === 1) {
+      for (const node of textNodes(root, NO_LINKIFY)) {
+        linkify(node, PAGE_RE, (m) => {
+          const page = parseInt(m[1] || m[3], 10);
+          return page && page <= decks[0].pageCount ? deckLink(0, page) : null;
+        });
+      }
+    }
+  }
+
+  function deckLink(index, page) {
+    const a = document.createElement('a');
+    a.className = 'page-ref';
+    a.dataset.deck = String(index);
+    a.dataset.page = String(page);
+    a.title = t(`打开「${state.meta.decks[index].title}」第 ${page} 页`, `Open “${state.meta.decks[index].title}” at page ${page}`);
+    return a;
+  }
+
   function linkifyPages(root) {
+    if (state.meta.mode === 'lecture') {
+      linkifyLecture(root);
+      return;
+    }
     const total = state.meta.pageCount || 0;
     if (!total) return;
     for (const node of textNodes(root, NO_LINKIFY)) {
@@ -1330,8 +1422,44 @@
     el.classList.add(className);
   }
 
+  const LECTURE_SUGGESTIONS = [
+    { text: () => t('这节课讲了什么？', 'What did this lecture cover?'), icon: 'M3 4.5h10M3 8h10M3 11.5h6' },
+    { text: () => t('老师强调了哪些重点和考点？', 'What did the lecturer stress as important?'), icon: 'M8 2.5 9.6 6l3.9.4-2.9 2.6.8 3.8L8 10.9l-3.4 1.9.8-3.8L2.5 6.4 6.4 6Z' },
+    { text: () => t('有哪些作业、考试和截止日期？', 'Any homework, exams or deadlines?'), icon: 'M3 3.5h10v9H3zM3 6.5h10M6 2v3M10 2v3' },
+  ];
+
+  function lectureEmpty(meta) {
+    if (!meta.hasDocument) {
+      return `<div class="empty-icon">${ICONS.auto}</div><p>${t('选择一条录音，就这节课提问', 'Select a recording to ask about it')}</p>`;
+    }
+    const when = [];
+    if (meta.date) {
+      when.push(new Date(meta.date).toLocaleDateString(meta.lang === 'en' ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }));
+    }
+    if (meta.duration) {
+      const s = Math.round(meta.duration);
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      when.push(h ? t(`${h} 小时 ${m} 分钟`, `${h} h ${m} min`) : t(`${Math.max(1, m)} 分钟`, `${Math.max(1, m)} min`));
+    }
+    const head =
+      `<div class="empty-icon">${ICONS.auto}</div>` +
+      `<h2 class="deck-title">${esc(meta.title || t('这节课', 'This lecture'))}</h2>` +
+      (when.length ? `<p class="deck-pages">${esc(when.join(' · '))}</p>` : '');
+    if (meta.blocked) return head + `<p class="lecture-note">${esc(meta.blocked)}</p>`;
+    return (
+      head +
+      '<div class="suggestions">' +
+      LECTURE_SUGGESTIONS.map((s) => `<button type="button" class="suggestion" data-action="ask" data-text="${esc(s.text())}">${suggestionIcon(s.icon)}${esc(s.text())}</button>`).join('') +
+      '</div>' +
+      // 硬性原则第 2 条：说清楚提问时会发出什么
+      `<p class="lecture-note">${t('提问时，这节课的转写、整理结果和相关课件的文字会发给模型。', 'Asking sends this lecture’s transcript, notes and related slide text to the model.')}</p>`
+    );
+  }
+
   function emptyContent() {
     const meta = state.meta;
+    if (meta.mode === 'lecture') return lectureEmpty(meta);
     if (!meta.hasDocument) {
       return `<div class="empty-icon">${ICONS.auto}</div><p>${t('打开课件以开始', 'Open a deck to begin')}</p>`;
     }
@@ -1400,10 +1528,20 @@
   }
 
   document.addEventListener('click', (e) => {
+    const timeLink = e.target.closest('[data-time]');
+    if (timeLink) {
+      e.preventDefault();
+      post({ type: 'seek', time: parseFloat(timeLink.dataset.time) });
+      return;
+    }
     const pageLink = e.target.closest('[data-page]');
     if (pageLink) {
       e.preventDefault();
-      post({ type: 'gotoPage', page: parseInt(pageLink.dataset.page, 10) });
+      if (pageLink.dataset.deck !== undefined) {
+        post({ type: 'deckPage', deck: parseInt(pageLink.dataset.deck, 10), page: parseInt(pageLink.dataset.page, 10) });
+      } else {
+        post({ type: 'gotoPage', page: parseInt(pageLink.dataset.page, 10) });
+      }
       return;
     }
 
@@ -1466,6 +1604,9 @@
       case 'quick':
         post({ type: 'quick', action: btn.dataset.quick });
         break;
+      case 'ask':
+        post({ type: 'ask', text: btn.dataset.text });
+        break;
       case 'toggle-record':
         toggleRecord();
         break;
@@ -1479,16 +1620,19 @@
     e.preventDefault();
     const link = e.target.closest('a[href]');
     const pageRef = e.target.closest('[data-page]');
+    const timeRef = e.target.closest('[data-time]');
     const msg = e.target.closest('.msg');
     post({
       type: 'contextmenu',
       x: e.clientX,
       y: e.clientY,
       selection: String(window.getSelection() || '').trim(),
-      link: link && !pageRef ? link.href : null,
+      link: link && !pageRef && !timeRef ? link.href : null,
       id: msg ? msg.dataset.id : null,
       role: msg ? (msg.classList.contains('assistant') ? 'assistant' : 'user') : null,
       page: pageRef ? parseInt(pageRef.dataset.page, 10) : null,
+      deck: pageRef && pageRef.dataset.deck !== undefined ? parseInt(pageRef.dataset.deck, 10) : null,
+      time: timeRef ? parseFloat(timeRef.dataset.time) : null,
     });
   });
 
