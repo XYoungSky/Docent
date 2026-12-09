@@ -16,11 +16,13 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 - **Pages and outline**: switch the sidebar to **Pages** for page thumbnails (pages with markup are marked), or to **Outline** for the deck's own table of contents, with the current section highlighted.
 - **Find** (⌘F): search the whole deck with every match highlighted, and step through them with ⌘G. Phrases split across lines are found too, and so are scanned pages once their text is recognized.
 - **Markup**: highlight, underline and strike through text, add comments to them, and add notes, text boxes and pen drawings. Save it back into the original PDF (the original is backed up first) or as a copy.
+- **File list**: pin the decks you use most to the top, and collapse or expand every folder in one click (⌥-click a folder to include its subfolders). New files in the course folder show up on their own, and folders stay open the way you left them.
 
 **While revising**
 
 - **Study roadmap** (⇧⌘M): the deck's structure as one map. Pages you've asked about are marked as covered, so what's left stands out.
-- **Study notes**: tell it your background and what this course expects, and explanations follow suit. Long chats are condensed into a study record, so it doesn't forget what was covered.
+- **Study notes**: tell it your background and what this course expects, and explanations follow suit.
+- **Chats**: start a new chat (⌘N) when you change topics; earlier chats stay in the deck's chat history, where you can switch back, rename or delete them. Long chats are condensed into a study record so it doesn't forget what was covered, automatically or right away from the context ring at the top of the AI panel.
 - **Statistics**: reading time, questions, token usage and cost by day, deck and course.
 
 **In class** (macOS 26 and later)
@@ -28,6 +30,7 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 - Press ⇧⌘R to record. Transcription runs offline on your Mac and audio is never uploaded; live captions are optional.
 - Afterwards, click **Organize with AI**: it fixes misheard terms in the transcript, lists **what the lecturer said that isn't on the slides** and **course arrangements** (exams, assignments, deadlines…), and tags the recording with the course code.
 - Organized points appear in the margin of the matching slide; click one to jump to that moment of the recording.
+- Ask about a lecture in the Lectures window: answers cite times like [12:05] that play the recording from there. AI can also suggest a title for a recording.
 
 ## Getting started
 
@@ -81,12 +84,13 @@ Requires macOS 26 or later; the first recording asks for microphone access.
    - **Dictation**: uses terms from the open deck; best in quiet rooms close to the speaker.
 
    Existing recordings can be transcribed again with another recognizer from ⋯ → Re-transcribe in the Lectures window.
-3. **Play back**: in the Lectures window (⌥⌘R, or the button at the bottom left of the sidebar), recordings are grouped by course code and searchable. The transcript follows playback; click any sentence to play from there.
+3. **Play back**: in the Lectures window (⌥⌘R, or the button at the bottom left of the sidebar), recordings are grouped by course code and searchable. Click a course to fold it (⌥-click folds them all), or hide the list for more room. The transcript follows playback; click any sentence to play from there. To rename a recording, ⋯ → Rename… has **Suggest**, which proposes three titles from the transcript.
 4. **Organize with AI**: one click runs three steps:
    1. decide which decks in the course folder the lecture covered (you confirm the list) and tag the recording with the course code (e.g. ADS205);
    2. correct misheard words using the slides, as a **Corrected** version with every change marked;
    3. list what isn't on the slides (matched to slide pages) and the course arrangements.
 5. **See it on the slides**: points matched to a page appear in its margin; click one to jump to that moment of the recording. Export a copy of the PDF with these notes; the original file is never changed.
+6. **Ask about it**: click the speech bubble at the top right of the Lectures window to open **Lecture Q&A** beside the recording, and ask anything about the selected lecture. Answers draw on its transcript (the corrected version if there is one), the organized points and the decks you confirmed. Times like [12:05] play the recording from there, and “04-processes, page 3” opens the deck at that page. The chat is kept with the recording.
 
 You can also import audio or video recorded on a phone or another device (Record → Import Audio…, or the button at the top left of the Lectures window); it is transcribed and organized the same way, and the original file is not changed.
 
@@ -107,6 +111,7 @@ All can be changed in Settings → Shortcuts.
 | Markup toolbar | ⇧⌘A | Highlight selected text | ⌃⌘H |
 | Save markup to original file | ⌘S | Save copy with markup | ⌥⇧⌘S |
 | Find in deck | ⌘F | Next / previous match | ⌘G / ⇧⌘G |
+| New chat | ⌘N | Refresh file list | ⌘R |
 
 The find and save shortcuts can't be changed.
 
@@ -114,7 +119,7 @@ The find and save shortcuts can't be changed.
 
 - Course folders are read-only; Docent only writes to a PDF when you save markup back into it, and backs up the original in `~/Library/Application Support/Docent/Originals` before the first save. Docent keeps its data in `~/Library/Application Support/Docent` (chats, statistics, roadmaps, recordings, markup) and `~/Library/Caches/Docent` (conversion and text cache); API keys are in the macOS Keychain.
 - When you ask, your provider receives the deck's text, the current page number and screenshot, your selection and recent messages.
-- Recordings and transcripts stay on your Mac. Only **Organize with AI** sends the transcript and the text of the decks you check to a model.
+- Recordings and transcripts stay on your Mac. They are sent to a model only when you click **Organize with AI** or **Suggest** (a title), or ask a question in **Lecture Q&A**: then the transcript goes along, with the text of the decks you checked. Nothing is sent automatically after transcription.
 - Statistics never leave your Mac; clear them in Settings → Data. Delete recordings in the Lectures window.
 
 ## FAQ
