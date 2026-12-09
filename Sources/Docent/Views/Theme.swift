@@ -26,6 +26,7 @@ enum Theme {
 }
 
 /// 统一的动效参数。系统开启「减弱动态效果」时全部退化为无动画。
+/// 网页窗口（课堂录音等）用同一套参数，在 `Resources/Web/motion.css`；改这里要同步改那边（弹簧曲线用 `scripts/motion-curves.py` 重新算）。
 enum Motion {
     static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 

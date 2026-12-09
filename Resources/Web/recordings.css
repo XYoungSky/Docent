@@ -95,11 +95,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   flex-direction: column;
   background: var(--sidebar);
   border-right: 1px solid var(--hairline);
-  transition: margin-left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.24s ease;
+  /* 和主窗口的侧栏一样：保持宽度整体滑出，同一条抽屉曲线（motion.css），不淡出 */
+  transition: margin-left var(--dur-panel) var(--ease-panel);
 }
 
 /* 收起左侧列表：往左滑出，右边的内容跟着变宽 */
-body.list-hidden #sidebar { margin-left: -237px; opacity: 0; }
+body.list-hidden #sidebar { margin-left: -237px; }
 body.no-slide #sidebar { transition: none; }
 
 .sidebar-head { padding: 18px 18px 8px; }
@@ -160,7 +161,19 @@ body.no-slide #sidebar { transition: none; }
   flex: 1;
   overflow-y: auto;
   padding: 4px 10px 16px;
+  /* 滑动的选中底色（.selection-ghost）垫在各行下面 */
+  position: relative;
+  isolation: isolate;
 }
+
+.selection-ghost {
+  position: absolute;
+  z-index: -1;
+  border-radius: 8px;
+  background: var(--fill-strong);
+  pointer-events: none;
+}
+
 
 .group {
   display: flex;
@@ -177,15 +190,15 @@ body.no-slide #sidebar { transition: none; }
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  transition: background-color 0.18s ease, color 0.18s ease;
+  transition: background-color var(--dur-hover) var(--ease-content), color var(--dur-hover) var(--ease-content);
 }
 
 button.group:hover { background: var(--fill); color: var(--fg-2); }
-.group svg { flex: none; width: 10px; height: 10px; stroke-width: 1.8; transform: rotate(90deg); transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.group svg { flex: none; width: 10px; height: 10px; stroke-width: 1.8; transform: rotate(90deg); transition: transform var(--dur-snappy) var(--ease-snappy); }
 .group.folded svg { transform: none; }
 .group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* 条数：折叠时一直显示，展开时悬停才显示 */
-.group-count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.15s ease; }
+.group-count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity var(--dur-hover) var(--ease-content); }
 .group.folded .group-count, button.group:hover .group-count { opacity: 1; }
 .group.none { padding-left: 6px; }
 
@@ -197,13 +210,15 @@ button.group:hover { background: var(--fill); color: var(--fg-2); }
   padding: 8px 10px 9px;
   border-radius: 8px;
   text-align: left;
-  transition: background-color 0.18s ease;
+  transition: background-color var(--dur-hover) var(--ease-content);
 }
 
 .leaving { pointer-events: none; }
 
 .item:hover { background: var(--fill); }
 .item.selected { background: var(--fill-strong); }
+/* 选中高亮正从这一行滑走、滑到这一行：这两行自己不画底色（要写在 .selected 后面才盖得住） */
+.item.arriving, .item.departing, .item.arriving:hover, .item.departing:hover { background: transparent; transition: none; }
 
 .item .name {
   display: flex;
@@ -327,7 +342,8 @@ button.primary {
   color: #fff;
   font-size: 12.5px;
   font-weight: 550;
-  transition: filter 0.15s, background-color 0.2s, color 0.2s, transform 0.15s var(--ease-out);
+  transition: filter var(--dur-hover) var(--ease-content), background-color var(--dur-content) var(--ease-content),
+    color var(--dur-content) var(--ease-content), transform var(--dur-press) var(--ease-content);
 }
 
 button.primary:hover { filter: brightness(1.06); }
@@ -343,10 +359,13 @@ button.icon {
   height: 28px;
   border-radius: 7px;
   color: var(--fg-2);
-  transition: background-color 0.15s, color 0.15s;
+  /* 和应用里的图标按钮一样：悬停 0.12s，按下缩小 0.08s */
+  transition: background-color var(--dur-hover) var(--ease-content), color var(--dur-hover) var(--ease-content),
+    transform var(--dur-press) var(--ease-content);
 }
 
 button.icon:hover, button.icon.open { background: var(--fill); color: var(--fg); }
+button.icon:active:not(:disabled) { background: var(--fill-strong); transform: scale(0.92); }
 button.icon.open { background: var(--fill-strong); }
 button.icon svg { width: 16px; height: 16px; }
 
@@ -376,7 +395,7 @@ button.icon svg { width: 16px; height: 16px; }
   border-radius: 50%;
   background: var(--fg);
   color: var(--bg);
-  transition: transform 0.15s var(--ease-out);
+  transition: transform var(--dur-press) var(--ease-content);
 }
 
 #player .play:active:not(:disabled) { transform: scale(0.92); }
@@ -466,7 +485,7 @@ button.icon svg { width: 16px; height: 16px; }
   font: 500 11.5px var(--mono);
   color: var(--fg-2);
   background: var(--fill);
-  transition: background-color 0.15s;
+  transition: background-color var(--dur-hover) var(--ease-content);
 }
 
 #rate:hover { background: var(--fill-strong); }
@@ -490,7 +509,7 @@ button.icon svg { width: 16px; height: 16px; }
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
-  transition: color 0.2s ease;
+  transition: color var(--dur-content) var(--ease-content);
 }
 
 #tabs button:hover { color: var(--fg-2); }
@@ -505,7 +524,7 @@ button.icon svg { width: 16px; height: 16px; }
   height: 2px;
   border-radius: 1px;
   background: var(--accent);
-  transition: transform 0.32s var(--ease-out), width 0.32s var(--ease-out);
+  transition: transform var(--dur-snappy) var(--ease-snappy), width var(--dur-snappy) var(--ease-snappy);
 }
 
 #tabs .count {
@@ -526,7 +545,7 @@ button.icon svg { width: 16px; height: 16px; }
   border-radius: 7px;
   background: var(--fill);
   color: var(--muted);
-  transition: opacity 0.18s ease, background-color 0.15s;
+  transition: opacity var(--dur-content) var(--ease-content), background-color var(--dur-hover) var(--ease-content);
 }
 
 #search:focus-within { background: var(--fill-strong); }
@@ -569,7 +588,7 @@ button.icon svg { width: 16px; height: 16px; }
   user-select: none;
   text-align: right;
   cursor: pointer;
-  transition: color 0.12s;
+  transition: color var(--dur-hover) var(--ease-content);
 }
 
 .para .stamp:hover { color: var(--accent); }
@@ -680,7 +699,7 @@ button.secondary {
   color: var(--fg);
   font-size: 12.5px;
   font-weight: 500;
-  transition: background-color 0.15s;
+  transition: background-color var(--dur-hover) var(--ease-content);
 }
 
 button.secondary:hover { background: var(--hairline-strong); }
@@ -708,6 +727,7 @@ button.secondary:hover { background: var(--hairline-strong); }
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--hairline), var(--shadow);
+  /* 只在浏览器里预览时用（应用里是原生菜单）：和原生菜单一样从右上角放大出来 */
   transform-origin: top right;
 }
 
@@ -750,8 +770,10 @@ button.secondary:hover { background: var(--hairline-strong); }
   color: var(--bg);
   font-size: 12.5px;
   opacity: 0;
-  transform: translate(-50%, 6px);
-  transition: opacity 0.2s, transform 0.2s var(--ease-out);
+  /* 和应用里浮在内容上的提示一样（AnyTransition.pop）：从底边升起、略微放大，带一点回弹 */
+  transform: translate(-50%, 10px) scale(0.92);
+  transform-origin: 50% 100%;
+  transition: opacity var(--dur-pop) var(--ease-pop), transform var(--dur-pop) var(--ease-pop);
   pointer-events: none;
 }
 
@@ -894,7 +916,7 @@ button.link:hover { background: var(--fill); color: var(--fg); }
   padding: 7px 8px;
   border-radius: 8px;
   cursor: pointer;
-  transition: background-color 0.15s;
+  transition: background-color var(--dur-hover) var(--ease-content);
 }
 
 .deck:hover { background: var(--fill); }
@@ -953,7 +975,7 @@ button.link:hover { background: var(--fill); color: var(--fg); }
 }
 
 .supp .page {
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color var(--dur-hover) var(--ease-content), color var(--dur-hover) var(--ease-content);
   justify-self: start;
   height: 22px;
   padding: 0 7px;
@@ -982,7 +1004,7 @@ button.page:hover { background: var(--accent-soft); color: var(--accent); }
   font: 500 11.5px var(--mono);
   -webkit-user-select: none;
   user-select: none;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color var(--dur-hover) var(--ease-content), color var(--dur-hover) var(--ease-content);
 }
 
 .ts-button svg { width: 8px; height: 8px; fill: currentColor; stroke: none; }

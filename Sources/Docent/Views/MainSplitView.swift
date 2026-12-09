@@ -11,6 +11,16 @@ enum PanelKeys {
     static let sidebarMode = "ui.sidebarMode"
 }
 
+/// 侧栏、AI 面板这类抽屉式面板开合的时长和曲线。主窗口和「课堂录音」窗口的录音问答共用（`DrawerContainerView`），
+/// 和 SwiftUI 的 `Motion.panel` 是同一条曲线，网页里对应 `motion.css` 的 `--ease-panel`。
+enum PanelMotion {
+    static let duration: CFTimeInterval = 0.34
+    /// 抽屉曲线：起步从容、收尾柔和（cubic-bezier(0.32, 0.72, 0, 1)）。
+    static let easing = UnitBezier(0.32, 0.72, 0, 1)
+
+    static func curve(_ t: Double) -> Double { easing.solve(t) }
+}
+
 /// 三栏布局。两侧面板开合时保持自身宽度、整体平移（像抽屉一样滑入滑出，内容不重排），
 /// 中间阅读区每一帧随之伸缩；动画由显示器刷新驱动，PDFView 与 WKWebView 严格同步。
 struct MainSplitView: NSViewRepresentable {
@@ -37,7 +47,6 @@ final class PanelContainerView: NSView {
         var start: CFTimeInterval
     }
 
-    private static let duration: CFTimeInterval = 0.34
     private static let sidebarRange: ClosedRange<CGFloat> = 200...380
     private static let chatRange: ClosedRange<CGFloat> = 360...820
     private static let minCenter: CGFloat = 380
@@ -162,8 +171,8 @@ final class PanelContainerView: NSView {
     @objc private func step(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
         for (side, transition) in transitions {
-            let t = min(max((now - transition.start) / Self.duration, 0), 1)
-            let eased = CGFloat(Self.curve(t))
+            let t = min(max((now - transition.start) / PanelMotion.duration, 0), 1)
+            let eased = CGFloat(PanelMotion.curve(t))
             setProgress(transition.from + (transition.to - transition.from) * eased, of: side)
             if t >= 1 { transitions[side] = nil }
         }
@@ -173,13 +182,6 @@ final class PanelContainerView: NSView {
             link.invalidate()
             self.link = nil
         }
-    }
-
-    /// 抽屉曲线：起步从容、收尾柔和（cubic-bezier(0.32, 0.72, 0, 1)），顶栏动画使用同一条曲线。
-    private static let easing = UnitBezier(0.32, 0.72, 0, 1)
-
-    private static func curve(_ t: Double) -> Double {
-        easing.solve(t)
     }
 
     // MARK: - 拖动调整宽度
@@ -213,7 +215,7 @@ final class PanelContainerView: NSView {
 }
 
 /// 1px 分隔线。
-private final class DividerLine: NSView {
+final class DividerLine: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override init(frame: NSRect) {
@@ -230,7 +232,7 @@ private final class DividerLine: NSView {
 }
 
 /// 分隔线两侧的拖动区域：悬停显示左右箭头光标，拖动时高亮。
-private final class ResizeGrip: NSView {
+final class ResizeGrip: NSView {
     enum Phase { case began, changed, ended }
 
     var onDrag: ((CGFloat, Phase) -> Void)?

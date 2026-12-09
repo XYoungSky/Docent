@@ -24,9 +24,8 @@ final class RecordingsWindow: NSObject {
     /// 右侧的录音问答开着没有（v2.3）。
     private static let chatOpenKey = "recordings.chatOpen"
 
-    private var split: RecordingsSplitView?
-    /// 录音问答的面板：第一次打开时建，收起后留着，再打开时复用。
-    private var chatHost: NSView?
+    /// 窗口内容：左边录音，右边可以开合的录音问答。
+    private var container: DrawerContainerView?
     private var chatOpen: Bool { UserDefaults.standard.bool(forKey: Self.chatOpenKey) }
 
     /// 录音问答（v2.3）。要用到设置和统计，应用模型建好之后才有。
@@ -60,7 +59,11 @@ final class RecordingsWindow: NSObject {
     func show(select id: String? = nil, at time: Double? = nil) {
         let panel = self.panel ?? makePanel()
         if let id { selected = id }
-        if !panel.isVisible { place(panel) }
+        if !panel.isVisible {
+            place(panel)
+            // 放好位置之后再打开问答：窗口记住的大小放不下时，问答要据此把窗口加宽
+            if chatOpen { showChat(focus: false, animated: false) }
+        }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(webView)
         reload()
@@ -242,7 +245,42 @@ final class RecordingsWindow: NSObject {
         case "import": chooseImport()
         case "toggleChat": setChatOpen(!chatOpen)
         case "retranscribe": if let id { retranscribe(id) }
+        case "menu": showMenu(dict)
         default: break
+        }
+    }
+
+    /// 菜单里可以选的操作（网页给出的 action 只认这些）。
+    private static let menuActions: Set<String> = ["rename", "suggestTitle", "editTags", "reveal", "retranscribe", "delete",
+                                                   "exportTab", "exportAudio"]
+
+    /// 「导出」「更多」（v2.3）：网页给出菜单项和按钮的位置，这里用原生菜单弹出，样子、动画、键盘操作和应用里其他菜单一样。
+    /// 选了一项就当作网页发来了这个操作；录音 id 用打开菜单时的那条。
+    private func showMenu(_ dict: [String: Any]) {
+        guard let panel, let webView, let kind = dict["kind"] as? String,
+              let rect = dict["rect"] as? [String: Any], let entries = dict["items"] as? [[String: Any]] else { return }
+        let id = dict["id"] as? String
+        func number(_ key: String) -> CGFloat { CGFloat((rect[key] as? NSNumber)?.doubleValue ?? 0) }
+        // 网页的坐标从左上角算起，单位和视图的点一样（窗口没有缩放网页）
+        var local = NSRect(x: number("x"), y: number("y"), width: number("width"), height: number("height"))
+        if !webView.isFlipped { local.origin.y = webView.bounds.height - local.maxY }
+        let anchor = panel.convertToScreen(webView.convert(local, to: nil))
+        let items: [PopMenuItem] = entries.compactMap { entry in
+            if entry["separator"] as? Bool == true { return .separator }
+            if let header = entry["header"] as? String { return .header(header) }
+            guard let action = entry["action"] as? String, Self.menuActions.contains(action) else { return nil }
+            var message: [String: Any] = ["type": action]
+            if let id { message["id"] = id }
+            if let tab = entry["tab"] as? String, !tab.isEmpty { message["tab"] = tab }
+            let hint = entry["hint"] as? String ?? ""
+            return PopMenuItem(entry["title"] as? String ?? "", shortcut: hint.isEmpty ? nil : hint,
+                               destructive: entry["destructive"] as? Bool == true,
+                               enabled: entry["enabled"] as? Bool != false) { [weak self] in
+                self?.receive(message)
+            }
+        }
+        PopMenu.shared.show(items, placement: .below(anchor, trailing: true), in: panel, minWidth: 180) { [weak self] in
+            self?.send("Recordings.menuClosed", kind)
         }
     }
 
@@ -446,10 +484,10 @@ final class RecordingsWindow: NSObject {
     private func makePanel() -> FloatingPanel {
         let size = NSSize(width: 940, height: 660)
         let webView = PanelWebView.make(size: size, handler: "recordings") { [weak self] body in self?.receive(body) }
-        let split = RecordingsSplitView(list: webView)
+        let container = DrawerContainerView(main: webView)
         let panel = FloatingPanel.make(size: size, minSize: Self.minSize, title: tr("课堂录音", "Lectures"),
-                                       background: Theme.panelNSColor, content: split)
-        self.split = split
+                                       background: Theme.panelNSColor, content: container)
+        self.container = container
         panel.onClose = { [weak self] in
             self?.player.pause()
             self?.ticker?.invalidate()
@@ -459,7 +497,6 @@ final class RecordingsWindow: NSObject {
         self.panel = panel
         self.webView = webView
         webView.loadWebPage("recordings.html")
-        if chatOpen { showChat(focus: false) }
         return panel
     }
 
@@ -467,33 +504,27 @@ final class RecordingsWindow: NSObject {
 
     private func setChatOpen(_ open: Bool) {
         UserDefaults.standard.set(open, forKey: Self.chatOpenKey)
-        if open { showChat(focus: true) } else { hideChat() }
+        if open { showChat(focus: true, animated: true) } else { hideChat() }
         sendList(reading: false)
     }
 
-    private func showChat(focus: Bool) {
-        guard let split, let panel, let chat = lectureChat else { return }
-        let host = chatHost ?? NSHostingView(rootView: LectureChatPane(chat: chat, bridge: chat.prepareWeb()) { [weak self] in
-            self?.setChatOpen(false)
-        })
-        chatHost = host
-        // 窗口不够宽时往两边加宽，录音那边不被挤窄
-        let needed = split.widthWithPane
-        panel.minSize = NSSize(width: RecordingsSplitView.listMinWidth + RecordingsSplitView.paneMinWidth + split.dividerThickness,
-                               height: Self.minSize.height)
-        if panel.frame.width < needed {
-            var frame = panel.frame
-            let visible = panel.screen?.visibleFrame ?? frame
-            frame.size.width = min(needed, visible.width)
-            frame.origin.x = min(max(frame.origin.x - (frame.width - panel.frame.width) / 2, visible.minX), visible.maxX - frame.width)
-            panel.setFrame(frame, display: true, animate: panel.isVisible)
+    /// 打开录音问答：和主窗口的 AI 面板一样从右边滑进来（`DrawerContainerView`）。
+    private func showChat(focus: Bool, animated: Bool) {
+        guard let container, let panel, let chat = lectureChat else { return }
+        if container.drawer == nil {
+            let pane = LectureChatPane(chat: chat, bridge: chat.prepareWeb()) { [weak self] in self?.setChatOpen(false) }
+            let host = NSHostingView(rootView: pane)
+            // 大小由容器每一帧摆好：不让 SwiftUI 按内容给窗口加最小尺寸的约束，免得和抽屉动画、窗口加宽抢
+            host.sizingOptions = []
+            container.setDrawer(host)
         }
-        split.showPane(host)
+        panel.minSize = NSSize(width: max(Self.minSize.width, container.minimumWidthWithDrawer), height: Self.minSize.height)
+        container.setOpen(true, animated: animated)
         if focus { chat.requestFocus() }
     }
 
     private func hideChat() {
-        split?.hidePane()
+        container?.setOpen(false, animated: true)
         panel?.minSize = Self.minSize
         panel?.makeFirstResponder(webView)
     }

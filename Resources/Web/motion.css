@@ -1,0 +1,39 @@
+/* 动效参数：和 Swift 的 Motion（Views/Theme.swift）、PanelMotion（Views/MainSplitView.swift）是同一套（v2.3），
+   网页窗口和原生界面动起来一样。改一边要同步改另一边。
+   SwiftUI 的弹簧动画（snappy、smooth、spring）在这里用 linear() 逐点还原，数值由 scripts/motion-curves.py 按弹簧公式算出；
+   时长是弹簧走到离终点 0.1% 以内的时间，比 Swift 里写的 duration 长（SwiftUI 的 duration 是“感觉上”的时长）。
+   不支持 linear() 的系统（macOS 14.0、14.1）退回拟合的贝塞尔曲线。 */
+:root {
+  /* 侧栏、AI 面板这类抽屉开合：.timingCurve(0.32, 0.72, 0, 1, duration: 0.34) */
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-panel: 340ms;
+
+  /* 列表展开、选中高亮移动、折叠箭头：.snappy(duration: 0.22) */
+  --ease-snappy: cubic-bezier(0.4, 1, 0.15, 1);
+  --dur-snappy: 307ms;
+
+  /* 不回弹的弹簧 .smooth：整页切换（0.34）、插入的一行淡入（0.3，晚 40ms 开始）、删掉的一行淡出（0.2） */
+  --ease-smooth: cubic-bezier(0.35, 0.8, 0.15, 1);
+  --dur-page: 500ms;
+  --dur-row-in: 441ms;
+  --delay-row-in: 40ms;
+  --dur-row-out: 294ms;
+
+  /* 浮在内容上的提示、工具条：.spring(response: 0.34, dampingFraction: 0.78)，带一点回弹 */
+  --ease-pop: cubic-bezier(0.45, 1, 0.05, 1);
+  --dur-pop: 449ms;
+
+  /* 内容切换 .easeOut(0.2)、悬停 .easeOut(0.12)、按下 .easeOut(0.08)（SwiftUI 的 easeOut 就是 CSS 的 ease-out） */
+  --ease-content: ease-out;
+  --dur-content: 200ms;
+  --dur-hover: 120ms;
+  --dur-press: 80ms;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-snappy: linear(0, 0.041, 0.1375, 0.2591, 0.3865, 0.5075, 0.6157, 0.7083, 0.7846, 0.8457, 0.8932, 0.9291, 0.9556, 0.9745, 0.9875, 0.9961, 1.0014, 1.0044, 1.0059, 1.0063, 1.0061, 1.0055, 1.0047, 1.0039, 1.0031, 1.0024, 1.0019, 1.0014, 1);
+    --ease-smooth: linear(0, 0.0438, 0.142, 0.2606, 0.3802, 0.4911, 0.5886, 0.6714, 0.7402, 0.7963, 0.8414, 0.8772, 0.9054, 0.9275, 0.9446, 0.9579, 0.968, 0.9758, 0.9817, 0.9862, 0.9897, 0.9922, 0.9942, 0.9957, 0.9968, 0.9976, 0.9982, 0.9987, 1);
+    --ease-pop: linear(0, 0.0376, 0.1284, 0.2465, 0.3735, 0.4972, 0.6102, 0.7086, 0.7909, 0.8573, 0.9091, 0.9481, 0.9763, 0.9957, 1.0082, 1.0155, 1.019, 1.0199, 1.0191, 1.0172, 1.0149, 1.0123, 1.0099, 1.0076, 1.0057, 1.0041, 1.0028, 1.0018, 1);
+  }
+}

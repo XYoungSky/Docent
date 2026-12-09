@@ -75,7 +75,27 @@
 
   // ---------- 动效 ----------
 
-  const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+  /**
+   * 动效参数取自 motion.css：和 Swift 的 Motion 同一套（v2.3），这个窗口和应用里其他地方动起来一样。
+   * - panel：抽屉开合（左边的列表）；snappy：列表展开收起、选中高亮滑动；
+   * - rowIn / rowOut：插入、删掉的一行淡入淡出；page：按方向切换的页（标签页）；content：内容切换。
+   */
+  const M = (() => {
+    const css = getComputedStyle(document.documentElement);
+    const easing = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+    const ms = (name, fallback) => parseFloat(css.getPropertyValue(name)) || fallback;
+    const smooth = easing('--ease-smooth', 'cubic-bezier(0.35, 0.8, 0.15, 1)');
+    return {
+      panel: { duration: ms('--dur-panel', 340), easing: easing('--ease-panel', 'cubic-bezier(0.32, 0.72, 0, 1)') },
+      snappy: { duration: ms('--dur-snappy', 307), easing: easing('--ease-snappy', 'cubic-bezier(0.4, 1, 0.15, 1)') },
+      page: { duration: ms('--dur-page', 500), easing: smooth },
+      rowIn: { duration: ms('--dur-row-in', 441), delay: ms('--delay-row-in', 40), easing: smooth },
+      rowOut: { duration: ms('--dur-row-out', 294), easing: smooth },
+      content: { duration: ms('--dur-content', 200), easing: 'ease-out' },
+      // 菜单（只在浏览器里预览时用网页菜单；应用里用原生菜单 PopMenu，参数和它一样）
+      menu: { duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+    };
+  })();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   /**
@@ -101,52 +121,104 @@
 
   document.addEventListener('visibilitychange', settleAnimations);
 
-  /** 新内容出现：淡入，带一点位移。 */
-  function enter(el, distance = 6, duration = 240) {
-    animate(el, [{ opacity: 0, transform: `translateY(${distance}px)` }, { opacity: 1, transform: 'none' }], { duration, easing: EASE });
+  /** 内容换了（另一条录音、没有录音的提示）：淡入，和应用里的 pageFade 一样不带位移。 */
+  function fadeIn(el) {
+    animate(el, [{ opacity: 0 }, { opacity: 1 }], M.content);
   }
 
-  function fadeIn(el, duration = 180) {
-    animate(el, [{ opacity: 0 }, { opacity: 1 }], { duration, easing: 'ease-out' });
+  /**
+   * 按方向换一页（标签页）：新的一页从那一边滑进来、同时淡入，和侧边栏「文件 / 页面 / 目录」一样。
+   * - Parameter from: 1 从右边来（往后翻），-1 从左边来。
+   */
+  function slideIn(el, from) {
+    // 连着换标签页：上一次还没滑完的直接停掉，从当前这一次开始
+    el.getAnimations().forEach((a) => a.cancel());
+    animate(el, [{ opacity: 0, transform: `translateX(${16 * from}px)` }, { opacity: 1, transform: 'none' }], M.page);
   }
 
-  /** 从无到有：高度从 0 展开。 */
-  function expand(el, duration = 280) {
+  /** 从无到有：高度跟着列表展开（snappy），内容稍晚一点淡入（rowIn），和侧栏的文件树一样。 */
+  function expand(el) {
     const height = el.offsetHeight;
     const style = getComputedStyle(el);
     el.style.overflow = 'hidden';
     const a = animate(el, [
-      { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
-      { height: `${height}px`, opacity: 1, marginTop: style.marginTop, marginBottom: style.marginBottom, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom },
-    ], { duration, easing: EASE });
+      { height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
+      { height: `${height}px`, marginTop: style.marginTop, marginBottom: style.marginBottom, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom },
+    ], M.snappy);
+    animate(el, [{ opacity: 0 }, { opacity: 1 }], { ...M.rowIn, fill: 'backwards' });
     if (a) a.onfinish = a.oncancel = () => { el.style.overflow = ''; };
     else el.style.overflow = '';
   }
 
-  /** 收起后移除。 */
-  function collapse(el, duration = 220) {
+  /** 收起后移除：高度跟着列表收起，内容比补位的行快一些淡出（rowOut）。 */
+  function collapse(el) {
     el.classList.add('leaving');
     el.style.overflow = 'hidden';
     const a = animate(el, [
-      { height: `${el.offsetHeight}px`, opacity: 1 },
-      { height: '0px', opacity: 0, marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
-    ], { duration, easing: EASE, fill: 'forwards' });
+      { height: `${el.offsetHeight}px` },
+      { height: '0px', marginTop: '0px', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
+    ], { ...M.snappy, fill: 'forwards' });
+    animate(el, [{ opacity: 1 }, { opacity: 0 }], { ...M.rowOut, fill: 'forwards' });
     if (a) a.onfinish = () => el.remove();
     else el.remove();
   }
 
   /** 原地换成新的元素：高度从旧的过渡到新的，内容淡入。 */
-  function morph(from, to, duration = 280) {
+  function morph(from, to) {
     const before = from.offsetHeight;
     from.replaceWith(to);
     const after = to.offsetHeight;
     to.style.overflow = 'hidden';
-    const a = animate(to, [{ height: `${before}px` }, { height: `${after}px` }], { duration, easing: EASE });
+    const a = animate(to, [{ height: `${before}px` }, { height: `${after}px` }], M.snappy);
     if (a) a.onfinish = a.oncancel = () => { to.style.overflow = ''; };
     else to.style.overflow = '';
-    for (const child of to.children) {
-      animate(child, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 70, easing: 'ease-out', fill: 'backwards' });
-    }
+    for (const child of to.children) animate(child, [{ opacity: 0 }, { opacity: 1 }], { ...M.rowIn, fill: 'backwards' });
+  }
+
+  /**
+   * 选中高亮从原来那一行滑到新的一行（和侧栏文件树的 matchedGeometryEffect 一样，snappy）：
+   * 一块底色从旧的一行滑到新的一行，滑的时候两行自己的底色都不画。
+   * 只在单纯换选中时做：列表正在展开收起（有 animate 出来的动画）时各行的位置在变，滑过去会落错地方，就直接换。
+   * 要在改 selected 之前判断：getAnimations 会先算样式，背景色的过渡就开始了。
+   */
+  function canSlideSelection(fromEl, toEl) {
+    if (!fromEl || !toEl || fromEl === toEl || !fromEl.isConnected || !toEl.isConnected) return false;
+    if (fromEl.classList.contains('leaving') || toEl.classList.contains('leaving')) return false;
+    if (reducedMotion.matches || document.visibilityState !== 'visible') return false;
+    // CSS 的过渡（悬停的底色）和循环动画（录音中的红点）不算
+    return !$('list').getAnimations({ subtree: true }).some((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation));
+  }
+
+  function slideSelection(fromEl, toEl) {
+    const list = $('list');
+    list.querySelector('.selection-ghost')?.remove();
+    const box = list.getBoundingClientRect();
+    const rect = (el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top - box.top + list.scrollTop, left: r.left - box.left, width: r.width, height: r.height };
+    };
+    const a = rect(fromEl);
+    const b = rect(toEl);
+    const ghost = document.createElement('div');
+    ghost.className = 'selection-ghost';
+    Object.assign(ghost.style, { top: `${b.top}px`, left: `${b.left}px`, width: `${b.width}px`, height: `${b.height}px` });
+    list.prepend(ghost);
+    const done = () => {
+      ghost.remove();
+      // 换回这一行自己的底色：不要再淡入一遍
+      for (const el of [fromEl, toEl]) {
+        el.style.transition = 'none';
+        el.classList.remove('arriving', 'departing');
+        void el.offsetWidth;
+        el.style.transition = '';
+      }
+    };
+    const anim = animate(ghost, [
+      { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, height: `${a.height}px` },
+      { transform: 'none', height: `${b.height}px` },
+    ], M.snappy);
+    if (anim) anim.onfinish = anim.oncancel = done;
+    else done();
   }
 
   /** 只在内容变了时才改 innerHTML，原有的元素和它们的动画不受打扰。 */
@@ -362,18 +434,24 @@
     // 按顺序放好；已经在位置上的不动（挪动元素会让它的动画重新开始）
     let cursor = list.firstElementChild;
     for (const el of wanted) {
-      while (cursor && cursor.classList.contains('leaving')) cursor = cursor.nextElementSibling;
+      // 正在收起的行、滑动中的选中底色（.selection-ghost）不算位置
+      while (cursor && (cursor.classList.contains('leaving') || cursor.classList.contains('selection-ghost'))) cursor = cursor.nextElementSibling;
       if (el === cursor) { cursor = cursor.nextElementSibling; continue; }
       list.insertBefore(el, cursor);
     }
-    if (listShown && !filtering) fresh.forEach((el) => expand(el, 240));
+    if (listShown && !filtering) fresh.forEach((el) => expand(el));
     listShown = true;
   }
 
   function selectItem(id) {
     if (id === selected) return;
+    const from = listNodes.get(selected);
+    const to = listNodes.get(id);
+    const slide = canSlideSelection(from, to);
+    if (slide) { from.classList.add('departing'); to.classList.add('arriving'); }
     selected = id;
     for (const [key, el] of listNodes) el.classList.toggle('selected', key === id);
+    if (slide) slideSelection(from, to);
     post({ type: 'select', id });
     if (!native) demoSelect(id);
   }
@@ -451,11 +529,13 @@
 
   function switchTab(key) {
     if (key === tab || !detail) return;
+    const order = [...$('tabs').querySelectorAll('button[data-tab]')].map((b) => b.dataset.tab);
+    const from = order.indexOf(key) > order.indexOf(tab) ? 1 : -1;
     tab = key;
     renderTabs(true);
     $('content').scrollTop = 0;
     renderContent(false);
-    enter($('tab-body'), 6, 220);
+    slideIn($('tab-body'), from);
   }
 
   /** 进度条上标出分段的接缝；损坏的分段在接缝处标红（那段没录下来）。 */
@@ -569,7 +649,7 @@
     const rate = RATES[(RATES.indexOf(playback.rate) + 1) % RATES.length];
     post({ type: 'rate', rate });
     applyPlayback({ rate });
-    animate($('rate'), [{ transform: 'scale(0.9)' }, { transform: 'none' }], { duration: 180, easing: EASE });
+    animate($('rate'), [{ transform: 'scale(0.9)' }, { transform: 'none' }], M.snappy);
   }
 
   function setupScrubber() {
@@ -950,7 +1030,7 @@
       text.textContent = message;
       box._since = Date.now();
       tickElapsed();
-      if (animated) animate(text, [{ opacity: 0.25, transform: 'translateY(2px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE });
+      if (animated) animate(text, [{ opacity: 0.25 }, { opacity: 1 }], M.content);
     }
     const bar = box.querySelector('.org-bar');
     const fraction = state.total ? Math.min(1, state.done / state.total) : 0;
@@ -1015,7 +1095,7 @@
       more.addEventListener('toggle', () => {
         if (!more.open) return;
         [...more.querySelectorAll('.deck')].forEach((el, i) =>
-          animate(el, [{ opacity: 0, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }], { duration: 200, delay: Math.min(i, 8) * 18, easing: EASE, fill: 'backwards' }));
+          animate(el, [{ opacity: 0 }, { opacity: 1 }], { ...M.rowIn, delay: M.rowIn.delay + Math.min(i, 8) * 18, fill: 'backwards' }));
       });
       list.appendChild(more);
     }
@@ -1132,8 +1212,34 @@
     return entries.map((e) => (e ? `<button type="button" role="menuitem" data-action="${e[0]}" class="${e[2] || ''}" ${e[3] ? 'disabled' : ''}>${e[1]}</button>` : '<hr>')).join('');
   }
 
+  /**
+   * 应用里：把菜单项交给 Swift，用原生菜单 PopMenu 弹出（和应用里其他菜单一样的样子和动画，键盘也能选）。
+   * 选了哪一项由 Swift 按 action 直接处理；菜单关掉时 Swift 调 menuClosed，取消按钮按下的样子。
+   */
+  function postMenu(kind) {
+    const doc = new DOMParser().parseFromString(`<div>${menuEntries(kind)}</div>`, 'text/html');
+    const items = [...doc.body.firstElementChild.children].map((el) => {
+      if (el.tagName === 'HR') return { separator: true };
+      if (el.classList.contains('menu-title')) return { header: el.textContent };
+      const hint = el.querySelector('.hint');
+      return {
+        action: el.dataset.action,
+        tab: el.dataset.tab || '',
+        title: (hint ? el.firstElementChild : el).textContent,
+        hint: hint ? hint.textContent : '',
+        enabled: !el.disabled,
+        destructive: el.classList.contains('danger'),
+      };
+    });
+    const r = $(kind).getBoundingClientRect();
+    menuFor = kind;
+    $(kind).classList.add('open');
+    post({ type: 'menu', kind, id: detail.id, items, rect: { x: r.left, y: r.top, width: r.width, height: r.height } });
+  }
+
   function openMenu(kind) {
     if (!detail) return;
+    if (native) { postMenu(kind); return; }
     const menu = $('menu');
     if (menuFor === kind) { closeMenu(); return; }
     if (menuFor) $(menuFor).classList.remove('open');
@@ -1145,15 +1251,16 @@
     menu.style.top = `${anchorRect.bottom + 6}px`;
     menu.style.left = `${Math.max(8, Math.min(anchorRect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
     $(kind).classList.add('open');
-    animate(menu, [{ opacity: 0, transform: 'translateY(-4px) scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: EASE });
+    animate(menu, [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], M.menu);
   }
 
   function closeMenu() {
+    if (native) return;
     const menu = $('menu');
     if (menu.hidden || menuFor === null) return;
     if (menuFor) $(menuFor).classList.remove('open');
     menuFor = null;
-    const a = animate(menu, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-2px)' }], { duration: 120, easing: 'ease-in' });
+    const a = animate(menu, [{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out' });
     if (a) a.onfinish = () => { if (menuFor === null) menu.hidden = true; };
     else menu.hidden = true;
   }
@@ -1186,8 +1293,8 @@
       `No lectures yet<br>Open a deck, then click the microphone in the toolbar${key ? ` or press ${key}` : ''}.`));
     $('empty-import').textContent = t('导入音频…', 'Import Audio…');
     if (appearing) {
-      enter(empty.firstElementChild, 6, 300);
-      enter($('empty-text'), 6, 300);
+      fadeIn(empty.firstElementChild);
+      fadeIn($('empty-text'));
     }
   }
 
@@ -1294,14 +1401,19 @@
       renderList();
       renderDetail(same);
       if (!same) {
-        // 换了一条录音：标题淡入，内容淡入并稍微上移
+        // 换了一条录音：标题和内容一起淡入（和应用里换一页一样，不带位移）
         fadeIn($('title'));
         fadeIn($('meta'));
-        enter($('content'), 8, 260);
+        fadeIn($('content'));
       }
     },
     setPlayback(payload) { applyPlayback(payload, true); },
     toast(message) { toast(message); },
+    /** 原生菜单关掉了（选了一项或点了别处）。 */
+    menuClosed(kind) {
+      if (menuFor === kind) menuFor = null;
+      $(kind)?.classList.remove('open');
+    },
     setLive(payload) {
       if (!detail) return;
       detail.live = payload;
