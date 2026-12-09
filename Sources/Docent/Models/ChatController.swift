@@ -20,6 +20,10 @@ final class ChatController {
     private(set) var isRecording = false
     /// 手动压缩失败的原因（v2.3），显示在上下文弹窗里；下次压缩、换会话时清掉。
     private(set) var compactionError: String?
+    /// 当前会话的名字（v2.3），显示在会话历史里。
+    private(set) var sessionTitle = ""
+    /// 这份课件的旧会话（v2.3），最近的在前。打开课件、换会话后在后台读出来。
+    private(set) var sessions: [ChatStore.SessionSummary] = []
 
     @ObservationIgnored let web = ChatWebBridge()
     /// 对话保存之后调用（消息变了、翻页记下了），路线图据此更新进度。
@@ -59,23 +63,113 @@ final class ChatController {
     /// 当前课件的路径（统计和缓存按它区分）。
     var deckPath: String? { thread?.sourcePath }
 
-    /// 当前课件上做过 AI 操作的页，路线图用。
-    var touchedPages: Set<Int> { Roadmap.touchedPages(messages) }
+    /// 当前课件上做过 AI 操作的页，路线图用。旧会话里问过的页也算（v2.3）。
+    var touchedPages: Set<Int> {
+        sessions.reduce(Roadmap.touchedPages(messages)) { $0.union($1.touchedPages) }
+    }
 
     func attach(reader: ReaderModel, thread: ChatThread, course: URL) {
         interruptForSwitch()
         thumbnails = [:]
         thumbnailsPending = []
         self.reader = reader
-        self.thread = thread
         self.course = course
+        sessions = []
+        show(thread)
+        loadSessions()
+        if settings.autoExplain { scheduleAutoExplain(delay: 1.0) }
+    }
+
+    /// 换成另一个会话（打开课件、新会话、切到旧会话）。
+    private func show(_ thread: ChatThread) {
+        var thread = thread
+        // 旧版本留下的会话没有 id：先给一个，下次保存时写进去
+        if thread.id == nil { thread.id = UUID() }
+        self.thread = thread
         messages = thread.messages
         record = thread.record
+        recordFailedThrough = nil
         report = nil
         compactionError = nil
+        statuses = [:]
         hasMessages = !messages.isEmpty
+        sessionTitle = thread.displayTitle
         pushAll()
-        if settings.autoExplain { scheduleAutoExplain(delay: 1.0) }
+    }
+
+    // MARK: - 会话（v2.3）
+    //
+    // 同一份课件可以有多个会话。当前会话存在原来的位置（旧版本也读得出），旧会话存进历史（`ChatStore`）。
+    // 跟着课件走的（上次看到的页）换会话时带过去；跟着会话走的（消息、学习记录）各自保存。
+
+    /// 开一个新会话：当前会话有消息时存进历史。
+    func newSession() {
+        guard let reader, let current = thread, hasMessages else { return }
+        interruptForSwitch()
+        archiveCurrent()
+        var fresh = ChatThread(sourcePath: current.sourcePath, lastPage: reader.currentPage)
+        fresh.id = UUID()
+        fresh.createdAt = Date()
+        show(fresh)
+        persist()
+        loadSessions()
+        requestFocus()
+    }
+
+    /// 切到一个旧会话：当前会话有消息时存进历史，选中的从历史里拿出来作为当前会话。
+    func switchSession(to id: UUID) {
+        guard let reader, let current = thread, let next = store.loadArchived(id, for: reader.sourceURL) else { return }
+        interruptForSwitch()
+        archiveCurrent()
+        store.deleteArchived(id, for: reader.sourceURL)
+        var chosen = next
+        chosen.lastPage = current.lastPage
+        show(chosen)
+        persist()
+        loadSessions()
+    }
+
+    func deleteSession(_ id: UUID) {
+        guard let reader else { return }
+        store.deleteArchived(id, for: reader.sourceURL)
+        sessions.removeAll { $0.id == id }
+        onChange?()
+    }
+
+    /// 改会话的名字；id 为空时改当前会话。名字为空时恢复成第一个提问。
+    func renameSession(_ id: UUID?, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = trimmed.isEmpty ? nil : String(trimmed.prefix(80))
+        if let id, id != thread?.id {
+            guard let reader else { return }
+            store.renameArchived(id, for: reader.sourceURL, to: value)
+            loadSessions()
+        } else {
+            thread?.title = value
+            sessionTitle = thread?.displayTitle ?? ""
+            persist()
+        }
+    }
+
+    /// 当前会话有消息时存进历史（先把最新的消息写进 thread）。
+    private func archiveCurrent() {
+        guard var current = thread, !messages.isEmpty else { return }
+        current.messages = messages
+        current.record = record
+        current.updatedAt = Date()
+        store.archive(current)
+    }
+
+    /// 在后台读出旧会话的列表；读完后路线图的进度跟着更新。
+    private func loadSessions() {
+        guard let source = reader?.sourceURL else { return }
+        let store = store
+        Task { [weak self] in
+            let list = await Task.detached(priority: .utility) { store.history(for: source) }.value
+            guard let self, self.reader?.sourceURL == source else { return }
+            self.sessions = list
+            self.onChange?()
+        }
     }
 
     func detach() {
@@ -88,6 +182,8 @@ final class ChatController {
         report = nil
         compactionError = nil
         hasMessages = false
+        sessions = []
+        sessionTitle = ""
         pushAll()
     }
 
@@ -166,13 +262,17 @@ final class ChatController {
         streamTask = nil
     }
 
+    /// 删除当前会话的内容（「清空对话」）。会话名一起清掉，下次提问后用新的第一个提问。
     func clear() {
         stop()
         cancelRecord()
         messages = []
         record = nil
         report = nil
+        compactionError = nil
         hasMessages = false
+        thread?.title = nil
+        sessionTitle = thread?.displayTitle ?? ""
         persist()
         pushAll()
     }
@@ -653,7 +753,14 @@ final class ChatController {
         messages.append(message)
         hasMessages = true
         web.call("Chat.upsert", dto(message), ["scroll": true])
-        if message.role == .user { persist() }
+        if message.role == .user {
+            persist()
+            if let thread, thread.title == nil, messages.count == 1 {
+                var named = thread
+                named.messages = messages
+                sessionTitle = named.displayTitle
+            }
+        }
     }
 
     private func scheduleFlush(_ id: UUID) {

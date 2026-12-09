@@ -55,6 +55,20 @@ struct ChatThread: Codable {
     var updatedAt = Date()
     /// 较早的对话整理成的学习记录（1.6 起）。
     var record: StudyRecord?
+    /// 会话的标识（v2.3 起）。旧版本留下的没有，存进历史时补上。
+    var id: UUID?
+    /// 用户起的会话名（v2.3 起）；没有时用第一个提问（`displayTitle`）。
+    var title: String?
+    var createdAt: Date?
+
+    /// 会话列表里显示的名字：用户起的名字，否则第一个提问的开头。
+    var displayTitle: String {
+        if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return title }
+        guard let first = messages.first(where: { $0.role == .user }) else { return tr("新会话", "New Chat") }
+        let line = first.content.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.hasPrefix(">") } ?? first.content
+        return String(line.prefix(60))
+    }
 }
 
 /// 对话超出预算时，把要丢掉的较早对话整理成的学习记录。放在系统提示末尾，代替被丢掉的消息，

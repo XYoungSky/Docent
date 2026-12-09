@@ -35,6 +35,13 @@ struct ChatPanel: View {
             }
             .buttonStyle(IconButtonStyle(isOn: settings.autoExplain))
             .help(tr("翻页自动讲解", "Auto-explain on page turn") + ShortcutStore.shared.hint(.toggleAutoExplain))
+            SessionsButton()
+            Button { model.chat.newSession() } label: {
+                Label(tr("新会话", "New Chat"), systemImage: "square.and.pencil")
+            }
+            .buttonStyle(IconButtonStyle())
+            .disabled(model.reader == nil || !model.chat.hasMessages)
+            .help(tr("新会话", "New chat") + ShortcutStore.shared.hint(.newChat))
             PopMenuButton(trailing: true, style: IconButtonStyle(), items: moreItems) {
                 Label(tr("更多", "More"), systemImage: "ellipsis")
             }
@@ -64,7 +71,7 @@ struct ChatPanel: View {
             .separator,
             PopMenuItem(tr("压缩上下文", "Compact Context"), icon: "arrow.down.right.and.arrow.up.left",
                         enabled: model.chat.canCompact) { model.chat.compactNow() },
-            PopMenuItem(tr("清空对话…", "Clear Chat…"), icon: "trash", destructive: true, enabled: model.chat.hasMessages) { confirmClear() },
+            PopMenuItem(tr("清空此会话…", "Clear This Chat…"), icon: "trash", destructive: true, enabled: model.chat.hasMessages) { confirmClear() },
             PopMenuItem(tr("学习路线图", "Study Roadmap"), icon: "map", shortcut: ShortcutStore.shared.label(for: .roadmap),
                         enabled: model.reader != nil) { RoadmapWindow.shared.show() },
             PopMenuItem(tr("学习统计", "Statistics"), icon: "chart.bar.xaxis", shortcut: ShortcutStore.shared.label(for: .statistics)) { StatsWindow.show() },
@@ -80,7 +87,7 @@ struct ChatPanel: View {
         let chat = model.chat
         PopMenu.shared.show([
             .header(tr("清空后无法恢复", "This can't be undone")),
-            PopMenuItem(tr("清空对话", "Clear Chat"), icon: "trash", destructive: true) { chat.clear() },
+            PopMenuItem(tr("清空此会话", "Clear This Chat"), icon: "trash", destructive: true) { chat.clear() },
             PopMenuItem(tr("取消", "Cancel"), icon: "xmark") {},
         ], placement: .at(NSEvent.mouseLocation), in: NSApp.mainWindow, minWidth: 160)
     }

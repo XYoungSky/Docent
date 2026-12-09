@@ -227,6 +227,9 @@ struct AppCommands: Commands {
             Button(tr("停止生成", "Stop")) { chat.stop() }
                 .keyboardShortcut(key(.stop))
                 .disabled(!chat.isStreaming)
+            Button(tr("新会话", "New Chat")) { chat.newSession() }
+                .keyboardShortcut(key(.newChat))
+                .disabled(reader == nil || !chat.hasMessages)
         }
     }
 
