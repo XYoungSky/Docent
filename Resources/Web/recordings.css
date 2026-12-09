@@ -386,6 +386,9 @@ button.icon svg { width: 16px; height: 16px; }
 #player.inactive { opacity: 0.5; }
 
 #player button:disabled { cursor: default; }
+/* 窄的时候只让进度条变短：按钮、时间不被压扁 */
+#player > :not(#scrubber) { flex: none; }
+#scrubber { min-width: 48px; }
 
 #player .play {
   display: grid;
@@ -499,12 +502,27 @@ button.icon svg { width: 16px; height: 16px; }
   margin-top: 14px;
 }
 
-.tabs-wrap { position: relative; }
+.tabs-wrap {
+  position: relative;
+  /* 详情太窄时标签页横着滚，不换行（以前会一个字一行）。往下多留 1px 给下面那条线，滚动时不被裁掉。
+     自己不收缩：先让右边的搜索框变短（到 120），还放不下才滚动（最宽到给搜索框留出 120 加间距） */
+  flex: none;
+  max-width: calc(100% - 128px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+}
+
+.tabs-wrap::-webkit-scrollbar { display: none; }
 
 #tabs { display: flex; gap: 18px; }
 
 #tabs button {
   position: relative;
+  flex: none;
+  white-space: nowrap;
   padding: 6px 0 10px;
   color: var(--muted);
   font-size: 13px;
@@ -519,7 +537,7 @@ button.icon svg { width: 16px; height: 16px; }
 #tab-indicator {
   position: absolute;
   left: 0;
-  bottom: -1px;
+  bottom: 0;
   width: 0;
   height: 2px;
   border-radius: 1px;
@@ -538,7 +556,9 @@ button.icon svg { width: 16px; height: 16px; }
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 180px;
+  /* 窄的时候先让搜索框变短，再轮到标签页滚动 */
+  flex: 0 1 180px;
+  min-width: 120px;
   height: 26px;
   margin-bottom: 6px;
   padding: 0 8px;
@@ -550,6 +570,9 @@ button.icon svg { width: 16px; height: 16px; }
 
 #search:focus-within { background: var(--fill-strong); }
 #search.soft-hidden { opacity: 0; pointer-events: none; }
+/* 搜索框藏起来时（补充要点、课程安排）不占地方：标签页可以用满一行 */
+.tabs-row:has(#search.soft-hidden) .tabs-wrap { max-width: 100%; }
+.tabs-row:has(#search.soft-hidden) #search { flex-basis: 0; min-width: 0; padding: 0; overflow: hidden; }
 
 #search svg { flex: none; width: 13px; height: 13px; }
 

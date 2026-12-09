@@ -533,6 +533,8 @@
     const from = order.indexOf(key) > order.indexOf(tab) ? 1 : -1;
     tab = key;
     renderTabs(true);
+    // 标签页放不下、横着滚了的时候：把选中的那个滚进来
+    $('tabs').querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
     $('content').scrollTop = 0;
     renderContent(false);
     slideIn($('tab-body'), from);
