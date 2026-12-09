@@ -167,10 +167,17 @@ final class PopMenu {
     /// 卡片顶边（屏幕坐标）：过滤后高度变化时保持顶边不动。
     private var cardTop: CGFloat = 0
     private var hosting: NSView?
+    /// 菜单关掉时调用（选了一项、点了别处、换成另一个菜单）。
+    private var onDismiss: (() -> Void)?
 
-    func show(_ items: [PopMenuItem], placement: Placement, in window: NSWindow?, minWidth: CGFloat = 196) {
+    /// - Parameter onDismiss: 菜单关掉时调用：网页里的按钮靠它取消按下的样子（录音窗口的「更多」「导出」）。
+    func show(_ items: [PopMenuItem], placement: Placement, in window: NSWindow?, minWidth: CGFloat = 196,
+              onDismiss: (() -> Void)? = nil) {
         dismiss(animated: false)
-        guard let window, items.contains(where: { $0.kind == .action }) else { return }
+        guard let window, items.contains(where: { $0.kind == .action }) else {
+            onDismiss?()
+            return
+        }
 
         var anchor = UnitPoint.topLeading
         if case .below(_, let trailing) = placement { anchor = trailing ? .topTrailing : .topLeading }
@@ -221,9 +228,14 @@ final class PopMenu {
         self.panel = panel
         self.model = model
         self.hosting = hosting
+        self.onDismiss = onDismiss
+        scrollGate = ScrollGate()
         cardTop = frame.maxY - Self.margin
         installMonitors(owner: window)
     }
+
+    /// 菜单打开以来的滚动：决定什么时候因为滚动关掉菜单。
+    private var scrollGate = ScrollGate()
 
     func dismiss(animated: Bool = true) {
         monitors.forEach(NSEvent.removeMonitor)
@@ -235,6 +247,9 @@ final class PopMenu {
         model = nil
         anchorRect = nil
         hosting = nil
+        let callback = onDismiss
+        onDismiss = nil
+        callback?()
         let close = {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
@@ -293,6 +308,9 @@ final class PopMenu {
 
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { [weak self] event in
             guard let self, let panel = self.panel else { return event }
+            if event.type == .scrollWheel,
+               !self.scrollGate.shouldDismiss(phase: event.phase, precise: event.hasPreciseScrollingDeltas,
+                                              deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY) { return event }
             if event.window === panel {
                 let card = panel.contentView?.bounds.insetBy(dx: Self.margin, dy: Self.margin) ?? .zero
                 if card.contains(event.locationInWindow) || event.type == .scrollWheel { return event }
@@ -314,6 +332,26 @@ final class PopMenu {
         observers.append(center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.dismiss(animated: false) }
         })
+    }
+}
+
+/// 滚动时关掉菜单（内容滚走了，菜单还停在原地就对不上了），但只算真的在滚的（v2.3）。
+///
+/// 两指按下触控板点右键时，系统也会发滚动事件：手指落下时 phase 是 mayBegin、抬起时是 cancelled，位移都是 0；
+/// 按下去的时候手指稍微一滚，还会有一两个 began / changed、位移一两个点。以前不分这些，刚弹出来的菜单马上就被关掉（闪一下就没了）。
+/// 所以：触控板的滚动累计滑过一小段距离才关；鼠标滚轮没有这种情况，转一格就关。
+struct ScrollGate {
+    /// 触控板滑过多少点才算在滚动。按下时手指一滚通常只有一两个点，真要滚动时一下就超过了。
+    static let threshold: CGFloat = 8
+    private(set) var travelled: CGFloat = 0
+
+    /// - Parameter precise: 触控板、妙控鼠标这种连续滚动的设备（`hasPreciseScrollingDeltas`）。
+    mutating func shouldDismiss(phase: NSEvent.Phase, precise: Bool, deltaX: CGFloat, deltaY: CGFloat) -> Bool {
+        if phase.contains(.mayBegin) || phase.contains(.cancelled) { return false }
+        guard deltaX != 0 || deltaY != 0 else { return false }
+        guard precise else { return true }
+        travelled += abs(deltaX) + abs(deltaY)
+        return travelled >= Self.threshold
     }
 }
 
