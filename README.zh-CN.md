@@ -51,7 +51,7 @@ Docent（导读）是一个原生 macOS 应用。打开课程文件夹，就能�
 | Kimi Code（会员订阅） | `https://api.kimi.com/coding/v1` | 海外账号用 `api.kimi.ai`；可以调思考强度。会员权益面向编程，被拒绝（403）时改用开放平台的 Key |
 | Kimi 开放平台 | `https://api.moonshot.cn/v1` | 默认把缓存保留 1 小时，连续提问更省钱 |
 | OpenRouter | `https://openrouter.ai/api/v1` | 一个 Key 用各家模型；模型菜单可以搜索、显示价格；Claude 模型也能命中缓存；可以只用不收集数据的服务商 |
-| Codex CLI（本机，用 ChatGPT 订阅） | 不用填 | 用本机已登录的 [Codex CLI](https://github.com/openai/codex)，不需要 API Key，消耗 ChatGPT 订阅里的 Codex 额度。先在终端运行 `codex login`；用 Homebrew、npm 装的会自动找到，装在别处时填写程序路径。Docent 会关掉 Codex 的全部工具，只让它回答问题 |
+| Codex CLI（本机，用 ChatGPT 订阅） | 不用填 | 用本机已登录的 [Codex CLI](https://github.com/openai/codex)，不需要 API Key，消耗 ChatGPT 订阅里的 Codex 额度。先在终端运行 `codex login`；用 Homebrew、npm 装的会自动找到，装在别处时填写程序路径。Codex 出了新模型会自动出现在模型菜单里，标「新」。Docent 会关掉 Codex 的全部工具，只让它回答问题 |
 | 其他 | 自己填写 | Ollama、LM Studio 等本机服务可以不填 Key |
 
 - **按任务选模型**：讲解用强模型，整理学习记录、判断课件这类杂活用便宜的轻量模型。在「设置 → 模型 → 按任务选择模型」里单独设置，没设置的都跟随讲解用的模型。
