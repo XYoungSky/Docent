@@ -144,7 +144,7 @@ private struct TaskModelRow: View {
                 ThemedField(text: text, placeholder: tr("输入或选择模型", "Enter or choose a model"), monospaced: true)
                 PopMenuButton(trailing: true, style: IconButtonStyle(size: 30)) {
                     choices.map { name in
-                        PopMenuItem(name, shortcut: settings.priceLabel(provider.id, name), checked: name == ref.model,
+                        PopMenuItem(name, shortcut: settings.modelMenuDetail(provider.id, name), checked: name == ref.model,
                                     filterable: true) { settings.chooseTaskModel(name, for: task) }
                     }
                 } label: {
@@ -377,7 +377,7 @@ private struct ProviderEditor: View {
                                     monospaced: true)
                         PopMenuButton(trailing: true, style: IconButtonStyle(size: 30)) {
                             settings.modelMenuChoices.map { name in
-                                PopMenuItem(name, shortcut: settings.priceLabel(providerID, name), checked: name == settings.effectiveModel,
+                                PopMenuItem(name, shortcut: settings.modelMenuDetail(providerID, name), checked: name == settings.effectiveModel,
                                             filterable: true) { settings.chooseModel(name) }
                             }
                         } label: {
@@ -386,6 +386,20 @@ private struct ProviderEditor: View {
                         .disabled(settings.modelChoices.isEmpty)
                     }
                     .frame(width: 300)
+                }
+                // Codex 刷新模型列表时出了新模型（plan.md #23）：提示可以改用，不自动换掉已选的模型
+                if isCodex, let newest = newCodexModels.first {
+                    SettingsRow(title: tr("Codex 有新模型", "New Codex model"),
+                                detail: newCodexModels.count > 1
+                                    ? tr("\(newest) 等 \(newCodexModels.count) 个", "\(newest) and \(newCodexModels.count - 1) more") : newest) {
+                        HStack(spacing: 8) {
+                            Button(tr("忽略", "Dismiss")) { settings.dismissNewModels(for: providerID) }
+                                .buttonStyle(TextButtonStyle())
+                            Button(tr("改用 \(newest)", "Use \(newest)")) { settings.chooseModel(newest) }
+                                .buttonStyle(OutlineButtonStyle())
+                        }
+                    }
+                    .transition(.row)
                 }
                 ContextWindowRow()
             }
@@ -453,6 +467,11 @@ private struct ProviderEditor: View {
         }
     }
 
+    /// 刷新列表时新出现的 Codex 模型（不含正在用的），服务商推荐的在前。
+    private var newCodexModels: [String] {
+        settings.activeProvider.newModels.filter { $0 != settings.effectiveModel }
+    }
+
     /// Codex CLI 是什么、怎么准备：悬停「Codex 程序」旁的 ⓘ 时显示。
     private var codexHelp: String {
         tr("使用本机已登录的 Codex CLI，消耗 ChatGPT 订阅里的 Codex 额度，不需要 API Key。先在终端运行 codex login 登录。\n\(AppInfo.name) 会关掉 Codex 的全部工具，只让它回答问题，不会执行命令或读写文件；会话不保存在 Codex 里。\n装在常见位置（Homebrew、npm）时会自动找到，其他位置请填写 codex 的完整路径。",
@@ -498,15 +517,7 @@ private struct ProviderEditor: View {
         do {
             switch try await ModelAPI.testConnection(config: settings.connection) {
             case .models(let list):
-                settings.updateProvider(providerID) {
-                    $0.fetchedModels = list.names
-                    $0.detectedContextWindows = list.windows
-                    $0.modelInfo = list.infos
-                    // 还没选模型时选上服务商推荐的（Codex CLI 的默认模型），回答下方才显示得出模型名
-                    if $0.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let preferred = list.preferred {
-                        $0.model = preferred
-                    }
-                }
+                settings.applyListing(list, to: providerID, chooseDefault: true)
                 withAnimation(Motion.content) { testState = .success(list.names.count, list.detail) }
             case .reachable:
                 withAnimation(Motion.content) { testState = .reachable }

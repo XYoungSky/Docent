@@ -368,7 +368,64 @@ final class AppSettings {
             var recent = provider.recentModels.filter { $0 != name }
             recent.insert(name, at: 0)
             provider.recentModels = Array(recent.prefix(6))
+            // 从菜单里选过模型，说明已经看过列表，新模型的标记不再显示
+            provider.newModels = []
         }
+    }
+
+    /// 记下接口返回的模型列表：测试连接、Codex CLI 的后台刷新共用。不替换已选的模型；
+    /// `chooseDefault` 时（测试连接）还没选模型的，选上服务商推荐的（Codex 的默认模型），回答下方才显示得出模型名。
+    /// Codex 的列表里没有上下文窗口（窗口在用量里报告，见 `learnContextWindow`），合并而不清空已记下的；
+    /// 新出现的模型记进 `newModels`，菜单里标「新」。
+    func applyListing(_ listing: ModelListing, to providerID: UUID, chooseDefault: Bool) {
+        updateProvider(providerID) { provider in
+            if provider.kind.isCodex {
+                provider.newModels = Self.newModels(known: provider.fetchedModels, unseen: provider.newModels,
+                                                    fetched: listing.names, preferred: listing.preferred)
+                provider.detectedContextWindows.merge(listing.windows) { $1 }
+            } else {
+                provider.detectedContextWindows = listing.windows
+            }
+            provider.fetchedModels = listing.names
+            provider.modelInfo = listing.infos
+            if chooseDefault, provider.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let preferred = listing.preferred {
+                provider.model = preferred
+            }
+        }
+    }
+
+    /// 刷新后要标「新」的模型：原来列表里没有的，加上之前标过、还没看过、现在仍在列表里的；服务商推荐的排在最前面。
+    /// 原来的列表是空的（第一次测试连接）时，都不算新。
+    static func newModels(known: [String], unseen: [String], fetched: [String], preferred: String?) -> [String] {
+        guard !known.isEmpty else { return [] }
+        let old = Set(known), available = Set(fetched)
+        var seen = Set<String>()
+        var result = (unseen + fetched.filter { !old.contains($0) }).filter { available.contains($0) && seen.insert($0).inserted }
+        if let preferred, let index = result.firstIndex(of: preferred) { result.insert(result.remove(at: index), at: 0) }
+        return result
+    }
+
+    /// `CodexHost` 顺便得知的事：后台刷新到的模型列表、模型的上下文窗口。服务商已经删掉或不是 Codex 时不记。
+    func apply(_ discovery: CodexDiscovery) {
+        switch discovery {
+        case .models(let providerID, let listing):
+            guard providers.first(where: { $0.id == providerID })?.kind.isCodex == true else { return }
+            applyListing(listing, to: providerID, chooseDefault: false)
+        case .contextWindow(let providerID, let model, let tokens):
+            learnContextWindow(tokens, providerID: providerID, model: model)
+        }
+    }
+
+    /// 不改用新模型，也不再标「新」。
+    func dismissNewModels(for providerID: UUID) {
+        guard providers.first(where: { $0.id == providerID })?.newModels.isEmpty == false else { return }
+        updateProvider(providerID) { $0.newModels = [] }
+    }
+
+    /// 模型菜单右侧的灰字：价格（模型列表报告了价格时），或者 Codex 新出现的模型标「新」。
+    func modelMenuDetail(_ providerID: UUID, _ model: String) -> String? {
+        if let price = priceLabel(providerID, model) { return price }
+        return providers.first { $0.id == providerID }?.newModels.contains(model) == true ? tr("新", "New") : nil
     }
 
     /// 实际请求使用的模型名，由用户填写或从接口返回的列表中选择。
@@ -446,7 +503,8 @@ final class AppSettings {
 
     /// 某个任务的连接。没有单独选模型、选的服务商已不存在或没填模型时，跟随“讲解与提问”。
     func connection(for task: ModelTask) -> ConnectionConfig {
-        guard let chosen = resolved(task) else { return Self.capped(connection, for: task) }
+        // 按任务降低强度之后，再按模型支持的调整一次
+        guard let chosen = resolved(task) else { return modelSupported(Self.capped(connection, for: task)) }
         let (provider, ref) = chosen
         return connection(provider, model: ref.model.trimmingCharacters(in: .whitespacesAndNewlines),
                           thinking: ref.thinking ?? provider.thinking,
@@ -470,9 +528,17 @@ final class AppSettings {
     }
 
     private func connection(_ provider: APIProvider, model: String, thinking: Bool, reasoningEffort: ReasoningEffort) -> ConnectionConfig {
-        ConnectionConfig(providerID: provider.id, kind: provider.kind, baseURL: provider.baseURL, apiKey: apiKey(for: provider.id),
-                         model: model, thinking: thinking, reasoningEffort: reasoningEffort, longCache: provider.longCache,
-                         privacy: provider.privacy)
+        modelSupported(ConnectionConfig(providerID: provider.id, kind: provider.kind, baseURL: provider.baseURL,
+                                        apiKey: apiKey(for: provider.id), model: model, thinking: thinking,
+                                        reasoningEffort: reasoningEffort, longCache: provider.longCache, privacy: provider.privacy))
+    }
+
+    /// Codex 的模型各自声明支持哪些强度：选的这档这个模型不支持时，降到它支持的（plan.md #23）。
+    private func modelSupported(_ config: ConnectionConfig) -> ConnectionConfig {
+        guard config.kind.isCodex else { return config }
+        var config = config
+        config.reasoningEffort = CodexEffort.supported(config.reasoningEffort, advertised: modelInfo(config.providerID, config.model)?.efforts)
+        return config
     }
 
     // MARK: - 按任务选择模型
@@ -556,6 +622,15 @@ final class AppSettings {
             if let manual = provider.contextWindow, manual > limit { provider.contextWindow = nil }
         }
         return true
+    }
+
+    /// Codex CLI 在用量里报告的模型上下文窗口（`modelContextWindow`）：记下来。每个模型只在第一次用（或者 Codex
+    /// 报告的值变了）时变一次，课件的摘取范围也只跟着变这一次，之后保持稳定（硬性原则 3）。手动设置的窗口仍然优先。
+    func learnContextWindow(_ tokens: Int, providerID: UUID, model: String) {
+        guard tokens >= 1024, !model.isEmpty,
+              let provider = providers.first(where: { $0.id == providerID }), provider.kind.isCodex,
+              provider.detectedContextWindows[model] != tokens else { return }
+        updateProvider(providerID) { $0.detectedContextWindows[model] = tokens }
     }
 
     /// 用接口返回的真实 prompt token 数校准本地估算。只在偏差超过 15% 时才调整，

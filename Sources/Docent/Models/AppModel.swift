@@ -55,6 +55,10 @@ final class AppModel {
                                              deckPath: reader.sourceURL.path, pages: reader.promptText?.pages ?? [])
         }
         Self.shared = self
+        // Codex CLI 回答时顺便得知的模型列表和上下文窗口，记进设置（plan.md #23）。整个应用只在这里读
+        Task { [settings] in
+            for await discovery in CodexHost.shared.discoveries { settings.apply(discovery) }
+        }
         // 课件改了名、挪了位置的话，先把数据改过去，再打开上次的文件夹和课件
         relocateMovedDecks()
         registerKnownDecks()

@@ -76,6 +76,8 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
     var modelInfo: [String: ModelInfo]
     /// 只用满足隐私要求的上游（只对 OpenRouter 生效）。
     var privacy: ProviderPrivacy
+    /// 刷新模型列表时新出现、之后还没在菜单里选过模型的那些（只对 Codex CLI 记）。菜单里标「新」。
+    var newModels: [String]
 
     /// 界面上显示的名字；没起名时显示“未命名”。
     var displayName: String { name.isEmpty ? tr("未命名", "Untitled") : name }
@@ -90,6 +92,7 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
         recentModels = []
         modelInfo = [:]
         privacy = .any
+        newModels = []
         self.model = model
         fetchedModels = []
         thinking = true
@@ -121,6 +124,7 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
         recentModels = (try? c.decodeIfPresent([String].self, forKey: .recentModels)) ?? []
         modelInfo = (try? c.decodeIfPresent([String: ModelInfo].self, forKey: .modelInfo)) ?? [:]
         privacy = (try? c.decodeIfPresent(ProviderPrivacy.self, forKey: .privacy)) ?? .any
+        newModels = (try? c.decodeIfPresent([String].self, forKey: .newModels)) ?? []
     }
 
     /// 列表中显示的副标题：主机名 · 模型。
@@ -133,13 +137,15 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// 模型列表里报告的模型元数据（OpenRouter 的 GET /models）。没报告的项为空。
+/// 模型列表里报告的模型元数据（OpenRouter 的 GET /models、Codex CLI 的 model/list）。没报告的项为空。
 struct ModelInfo: Codable, Equatable, Sendable {
     /// `architecture.input_modalities` 里有没有 image。
     var acceptsImages: Bool?
     /// `top_provider.max_completion_tokens`：max_tokens 的上限。
     var maxOutput: Int?
     var price: ModelPrice?
+    /// 模型支持的思考强度（Codex 的 `supportedReasoningEfforts`，原样记下）。为空表示没报告，不限制。
+    var efforts: [String]?
 }
 
 /// 模型单价（美元 / token）。

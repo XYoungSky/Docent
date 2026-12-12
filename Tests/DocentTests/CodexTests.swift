@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Docent
 
-/// 本机 Codex CLI 当服务商（v2.4）：不碰进程的部分。真实请求靠手动验收（plan.md #6 的验收标准）。
+/// 本机 Codex CLI 当服务商（v2.4）：不碰进程的部分。真实请求靠手动验收（plan.md #6、#23 的验收标准）。
 @Suite("Codex CLI")
 struct CodexTests {
     // MARK: - 找 CLI
@@ -144,13 +144,18 @@ struct CodexTests {
         }
     }
 
-    @Test("出现工具调用就停；回答、思考这类条目照常")
+    @Test("出现工具调用就停，包括分派子代理；回答、思考这类条目照常")
     func toolItems() {
-        if case .toolUse(let kind) = CodexEvents.signal(method: "item/started", params: ["item": ["type": "mcpToolCall"]]) {
-            #expect(kind == "mcpToolCall")
-        } else {
-            Issue.record("MCP 调用没有被拦下")
+        // 子代理的两种条目是 0.177.3 实测到的（plan.md #23）
+        for blocked in ["mcpToolCall", "commandExecution", "fileChange", "subAgentActivity", "collabAgentToolCall"] {
+            if case .toolUse(let kind) = CodexEvents.signal(method: "item/started", params: ["item": ["type": blocked]]) {
+                #expect(kind == blocked)
+            } else {
+                Issue.record("\(blocked) 没有被拦下")
+            }
         }
+        // 子代理单独说明：叫用户换个说法再问
+        #expect(CodexError.toolUse("subAgentActivity").errorDescription != CodexError.toolUse("mcpToolCall").errorDescription)
         for allowed in ["agentMessage", "reasoning", "userMessage"] {
             guard case .ignored = CodexEvents.signal(method: "item/started", params: ["item": ["type": allowed]]) else {
                 Issue.record("\(allowed) 被当成了工具调用")
@@ -159,14 +164,22 @@ struct CodexTests {
         }
     }
 
-    @Test("用量：inputTokens 含缓存命中，和其他服务商的 prompt 一致；订阅不计价")
+    @Test("用量：inputTokens 含缓存命中，和其他服务商的 prompt 一致；订阅不计价；带上模型的上下文窗口")
     func usage() throws {
+        let last: [String: Any] = ["inputTokens": 9_681, "cachedInputTokens": 9_600, "outputTokens": 12, "reasoningOutputTokens": 0]
         let signal = CodexEvents.signal(method: "thread/tokenUsage/updated", params: ["tokenUsage": [
-            "last": ["inputTokens": 9_681, "cachedInputTokens": 9_600, "outputTokens": 12, "reasoningOutputTokens": 0],
-            "total": ["inputTokens": 1],
+            "last": last, "total": ["inputTokens": 1], "modelContextWindow": 258_400,
         ]])
-        guard case .event(.usage(let usage)) = signal else { Issue.record("没有转成用量"); return }
+        guard case .usage(let usage, let window) = signal else { Issue.record("没有转成用量"); return }
         #expect(usage == TokenUsage(prompt: 9_681, completion: 12, cacheHit: 9_600, cacheWrite: nil, cost: nil))
+        #expect(window == 258_400)
+        // 没报告窗口（字段为空或 0）时不记
+        for tokenUsage: [String: Any] in [["last": last], ["last": last, "modelContextWindow": 0]] {
+            guard case .usage(_, let window) = CodexEvents.signal(method: "thread/tokenUsage/updated", params: ["tokenUsage": tokenUsage]) else {
+                Issue.record("没有转成用量"); continue
+            }
+            #expect(window == nil)
+        }
     }
 
     @Test("一轮结束、被停止、失败")
@@ -206,15 +219,21 @@ struct CodexTests {
 
     @Test("模型列表：不显示隐藏的，默认模型记为推荐，带上版本号")
     func listing() {
+        let efforts: [[String: Any]] = ["low", "medium", "max", "ultra"].map { ["reasoningEffort": $0, "description": "…"] }
         let listing = CodexEvents.listing([
             ["id": "gpt-a", "hidden": false, "isDefault": false, "inputModalities": ["text"]],
-            ["id": "gpt-b", "hidden": false, "isDefault": true, "inputModalities": ["text", "image"]],
+            ["id": "gpt-b", "hidden": false, "isDefault": true, "inputModalities": ["text", "image"], "supportedReasoningEfforts": efforts],
             ["id": "gpt-hidden", "hidden": true, "isDefault": false],
+            ["id": "gpt-bare"],
         ], version: CodexVersion(major: 0, minor: 172, patch: 0))
-        #expect(listing.names == ["gpt-a", "gpt-b"])
+        #expect(listing.names == ["gpt-a", "gpt-b", "gpt-bare"])
         #expect(listing.preferred == "gpt-b")
         #expect(listing.infos["gpt-a"]?.acceptsImages == false)
+        #expect(listing.infos["gpt-a"]?.efforts == nil)
         #expect(listing.infos["gpt-b"]?.acceptsImages == true)
+        // 原样记下，用时才只取 Docent 认识的
+        #expect(listing.infos["gpt-b"]?.efforts == ["low", "medium", "max", "ultra"])
+        #expect(listing.infos["gpt-bare"] == nil)
         #expect(listing.detail == "Codex CLI 0.172.0")
     }
 
@@ -290,6 +309,39 @@ struct CodexTests {
         #expect(book.checkout(turn(firstTurn, "问2"), model: "m", effort: "high")?.threadID == "t")
     }
 
+    // MARK: - 思考强度
+
+    @Test("默认强度：用户配置里是 ultra、persistent 这类 agent 模式时改成中，并在第一轮发出；认识的原样沿用")
+    func threadEffort() {
+        for reported in ["low", "medium", "xhigh", "max"] {
+            let (effort, override) = CodexEffort.threadDefault(reported: reported)
+            #expect(effort == reported && override == nil)
+        }
+        for reported in ["ultra", "persistent", "someday-new"] {
+            let (effort, override) = CodexEffort.threadDefault(reported: reported)
+            #expect(effort == "medium" && override == "medium")
+        }
+        let (effort, override) = CodexEffort.threadDefault(reported: nil)
+        #expect(effort == nil && override == nil)
+        #expect(!CodexEffort.known.contains("auto"))
+
+        // 改成中之后记进账本的就是中：之后要“默认”时不会改回 ultra
+        let thread = entry("t", defaultEffort: "medium", effort: "medium")
+        #expect(CodexThreadBook.revert(thread) == nil)
+    }
+
+    @Test("选的强度这个模型不支持时降到支持的；模型没声明、选“默认”时原样")
+    func supportedEffort() {
+        let all = ["low", "medium", "high", "xhigh", "max", "ultra"]
+        #expect(CodexEffort.supported(.max, advertised: all) == .max)
+        #expect(CodexEffort.supported(.max, advertised: ["low", "medium", "high"]) == .high)
+        #expect(CodexEffort.supported(.low, advertised: ["medium", "high"]) == .medium)
+        #expect(CodexEffort.supported(.auto, advertised: ["medium"]) == .auto)
+        #expect(CodexEffort.supported(.xhigh, advertised: nil) == .xhigh)
+        // 只声明了 Docent 不认识的强度：不限制
+        #expect(CodexEffort.supported(.high, advertised: ["ultra", "persistent"]) == .high)
+    }
+
     @Test("截图攒多了换新线程，免得实际用量超出预算")
     func imageLimit() {
         var book = CodexThreadBook()
@@ -341,6 +393,119 @@ struct CodexTests {
         #expect(config.kind == .codex)
         #expect(settings.inputBudget(config, maxOutput: 0, overhead: 0, floor: 0)
             == settings.inputBudget(settings.connection(for: .chat).withProvider(http.id), maxOutput: 0, overhead: 0, floor: 0) - AppSettings.codexOverhead)
+    }
+}
+
+// MARK: - 新模型（plan.md #23）
+
+@Suite("Codex 新模型")
+@MainActor
+struct CodexModelsTests {
+    private func withSettings(_ body: (AppSettings) throws -> Void) throws {
+        let name = "DocentTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        try body(AppSettings(defaults: defaults))
+    }
+
+    private func listing(_ names: [String], preferred: String? = nil) -> ModelListing {
+        var listing = ModelListing(names: names)
+        listing.preferred = preferred
+        return listing
+    }
+
+    @Test("「新」模型：原来列表里没有的，加上之前没看过、还在列表里的；推荐的在前；第一次取列表不算新")
+    func newModelsRule() {
+        #expect(AppSettings.newModels(known: [], unseen: [], fetched: ["a", "b"], preferred: "a").isEmpty)
+        #expect(AppSettings.newModels(known: ["a"], unseen: [], fetched: ["a"], preferred: "a").isEmpty)
+        #expect(AppSettings.newModels(known: ["a"], unseen: ["x", "gone"], fetched: ["b", "a", "c", "x"], preferred: "c")
+            == ["c", "x", "b"])
+    }
+
+    @Test("后台刷新出新模型：菜单标「新」，不换掉已选的模型；从菜单里选过模型、或者忽略之后不再标")
+    func refresh() throws {
+        try withSettings { settings in
+            let codex = try #require(settings.addProvider(.codex))
+            settings.applyListing(listing(["gpt-6.2-sol", "gpt-6-luna"], preferred: "gpt-6.2-sol"), to: codex.id, chooseDefault: true)
+            #expect(settings.activeProvider.model == "gpt-6.2-sol")
+            #expect(settings.activeProvider.newModels.isEmpty)
+
+            settings.apply(.models(providerID: codex.id, listing(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"], preferred: "gpt-6.3-astra")))
+            #expect(settings.activeProvider.model == "gpt-6.2-sol")
+            #expect(settings.activeProvider.fetchedModels.first == "gpt-6.3-astra")
+            #expect(settings.activeProvider.newModels == ["gpt-6.3-astra"])
+            #expect(settings.modelMenuDetail(codex.id, "gpt-6.3-astra") == tr("新", "New"))
+            #expect(settings.modelMenuDetail(codex.id, "gpt-6-luna") == nil)
+
+            settings.chooseModel("gpt-6.3-astra")
+            #expect(settings.activeProvider.model == "gpt-6.3-astra")
+            #expect(settings.activeProvider.newModels.isEmpty)
+
+            settings.apply(.models(providerID: codex.id, listing(["gpt-7", "gpt-6.3-astra"], preferred: "gpt-7")))
+            #expect(settings.activeProvider.newModels == ["gpt-7"])
+            settings.dismissNewModels(for: codex.id)
+            #expect(settings.activeProvider.newModels.isEmpty)
+            #expect(settings.activeProvider.model == "gpt-6.3-astra")
+        }
+    }
+
+    @Test("后台刷新只记给 Codex 服务商；HTTP 服务商测试连接不标「新」")
+    func onlyCodex() throws {
+        try withSettings { settings in
+            let http = try #require(settings.addProvider(.openRouter))
+            settings.applyListing(listing(["a"]), to: http.id, chooseDefault: true)
+            settings.applyListing(listing(["b", "a"]), to: http.id, chooseDefault: true)
+            #expect(settings.providers.first { $0.id == http.id }?.newModels.isEmpty == true)
+            settings.apply(.models(providerID: http.id, listing(["c"])))
+            #expect(settings.providers.first { $0.id == http.id }?.fetchedModels == ["b", "a"])
+        }
+    }
+
+    @Test("Codex 报告的上下文窗口按模型记下；测试连接不清掉；手动设置的仍然优先；别的服务商不记")
+    func contextWindow() throws {
+        try withSettings { settings in
+            let codex = try #require(settings.addProvider(.codex))
+            #expect(settings.contextWindow(codex.id, "gpt-6.3-astra") == AppSettings.defaultContextWindow)
+            settings.apply(.contextWindow(providerID: codex.id, model: "gpt-6.3-astra", tokens: 258_400))
+            #expect(settings.contextWindow(codex.id, "gpt-6.3-astra") == 258_400)
+            #expect(settings.contextWindow(codex.id, "gpt-6-luna") == AppSettings.defaultContextWindow)
+
+            settings.applyListing(listing(["gpt-6.3-astra"]), to: codex.id, chooseDefault: true)
+            #expect(settings.contextWindow(codex.id, "gpt-6.3-astra") == 258_400)
+
+            settings.updateProvider(codex.id) { $0.contextWindow = 200_000 }
+            #expect(settings.contextWindow(codex.id, "gpt-6.3-astra") == 200_000)
+
+            let http = try #require(settings.addProvider(.openRouter))
+            settings.learnContextWindow(300_000, providerID: http.id, model: "x")
+            #expect(settings.contextWindow(http.id, "x") == AppSettings.defaultContextWindow)
+        }
+    }
+
+    @Test("选的强度这个 Codex 模型不支持时，请求里降到它支持的；按任务降低强度之后也一样")
+    func effortClamp() throws {
+        try withSettings { settings in
+            let codex = try #require(settings.addProvider(.codex))
+            var models = listing(["small", "big"])
+            models.infos["small"] = ModelInfo(efforts: ["medium", "high"])
+            models.infos["big"] = ModelInfo(efforts: ["low", "medium", "high", "xhigh", "max", "ultra"])
+            settings.applyListing(models, to: codex.id, chooseDefault: false)
+            settings.activeProvider.reasoningEffort = .max
+            settings.chooseModel("small")
+            #expect(settings.connection.reasoningEffort == .high)
+            settings.chooseModel("big")
+            #expect(settings.connection.reasoningEffort == .max)
+            settings.activeProvider.reasoningEffort = .auto
+            #expect(settings.connection.reasoningEffort == .auto)
+
+            // 有上限的任务跟随“讲解与提问”时先压到上限，再按模型支持的调整
+            let task = ModelTask.record
+            #expect(task.effortCap == .low)
+            settings.chooseModel("small")
+            #expect(settings.connection(for: task).reasoningEffort == .medium)
+            settings.chooseModel("big")
+            #expect(settings.connection(for: task).reasoningEffort == .low)
+        }
     }
 }
 

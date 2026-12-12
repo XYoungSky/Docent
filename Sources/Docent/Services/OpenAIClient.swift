@@ -121,7 +121,7 @@ enum ConnectionCheck {
 }
 
 /// 接口返回的模型列表，以及其中报告了上下文窗口、元数据的模型。
-struct ModelListing {
+struct ModelListing: Sendable {
     var names: [String]
     var windows: [String: Int] = [:]
     var infos: [String: ModelInfo] = [:]

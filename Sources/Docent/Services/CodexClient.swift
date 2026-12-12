@@ -7,7 +7,7 @@ import Foundation
 //
 // Codex 本来是能跑命令、改文件的 agent，这里只让它回答问题：启动时关掉所有工具（`CodexLockdown`），
 // 线程用只读沙盒、从不审批、不保存会话（ephemeral），工作目录是缓存里的空文件夹（不是课程文件夹）；
-// 万一还是出现工具调用或审批请求，立即停下并报错。
+// 万一还是出现工具调用或审批请求（包括分派子代理），立即停下并报错，并结束整个进程（`CodexHost.discard`）。
 //
 // 只用不需要声明 `experimentalApi` 的接口：initialize、experimentalFeature/list、config/read、model/list、
 // account/rateLimits/read、thread/start、thread/inject_items、thread/unsubscribe、turn/start、turn/interrupt。
@@ -233,9 +233,21 @@ final class CodexConnection: @unchecked Sendable {
 actor CodexHost {
     static let shared = CodexHost()
 
+    /// 回答过程中顺便得知、要记进设置的事（后台刷新的模型列表、模型的上下文窗口）。只有 `AppModel` 一处在读。
+    nonisolated let discoveries: AsyncStream<CodexDiscovery>
+    private nonisolated let discovered: AsyncStream<CodexDiscovery>.Continuation
+
     private var connection: CodexConnection?
     private var launching: (path: String, task: Task<Launched, Error>)?
     private var book = CodexThreadBook()
+    /// 已经取过模型列表的进程：每个进程只在后台刷新一次。用弱引用比较对象本身，进程换掉后不会误认。
+    private weak var refreshed: CodexConnection?
+    /// 已经报告过的上下文窗口（服务商、模型 → token），同样的值不重复报告。
+    private var reportedWindows: [String: Int] = [:]
+
+    init() {
+        (discoveries, discovered) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(16))
+    }
 
     private struct Launched: @unchecked Sendable {
         let connection: CodexConnection
@@ -273,11 +285,13 @@ actor CodexHost {
         // “默认”不指定，用 Codex 的默认强度（用户 Codex 配置里的值）
         let effort = config.reasoningEffort == .auto ? nil : config.reasoningEffort.rawValue
         let connection = try await connect(manualPath: config.baseURL)
+        refreshModelsInBackground(connection, providerID: config.providerID)
 
         if let previous = book.checkout(request, model: model, effort: effort) {
             var emitted = false
             do {
-                try await turn(connection, request: request, model: model, effort: effort, thread: previous) { event in
+                try await turn(connection, request: request, model: model, effort: effort, providerID: config.providerID,
+                               thread: previous) { event in
                     emitted = true
                     emit(event)
                 }
@@ -286,7 +300,8 @@ actor CodexHost {
                 // 接着用的线程出了问题（例如 Codex 已经把空闲的线程卸掉了），还没有输出时换个新线程重来一次
             }
         }
-        try await turn(connection, request: request, model: model, effort: effort, thread: nil, emit: emit)
+        try await turn(connection, request: request, model: model, effort: effort, providerID: config.providerID,
+                       thread: nil, emit: emit)
     }
 
     /// 换新线程重试有没有意义：停止、工具调用、登录和额度问题换线程也一样。
@@ -298,18 +313,22 @@ actor CodexHost {
     }
 
     /// 在一个线程上问一轮。`thread` 为空时开新线程（历史用 `inject_items` 塞进去）。
-    private func turn(_ connection: CodexConnection, request: CodexRequest, model: String, effort: String?,
+    private func turn(_ connection: CodexConnection, request: CodexRequest, model: String, effort: String?, providerID: UUID,
                       thread previous: CodexThreadBook.Entry?, emit: (StreamEvent) -> Void) async throws {
         let threadID: String
         let defaultEffort: String?
+        /// 新线程开始时的强度不认识（用户配置里是 ultra 这类 agent 模式）时，第一轮要显式发的强度
+        var override: String?
         if let previous {
             threadID = previous.threadID
             defaultEffort = previous.defaultEffort
         } else {
-            (threadID, defaultEffort) = try await startThread(connection, request: request, model: model)
+            let reported: String?
+            (threadID, reported) = try await startThread(connection, request: request, model: model)
+            (defaultEffort, override) = CodexEffort.threadDefault(reported: reported)
         }
         // turn/start 的 effort 对之后的每一轮都生效：接着问而这一轮要“默认”时，显式改回线程开始时的强度
-        let sent = effort ?? previous.flatMap(CodexThreadBook.revert)
+        let sent = effort ?? previous.flatMap(CodexThreadBook.revert) ?? override
         let (signals, sink) = AsyncStream<CodexSignal>.makeStream()
         connection.subscribe(threadID) { sink.yield($0) }
         defer { connection.unsubscribe(threadID) }
@@ -326,6 +345,9 @@ actor CodexHost {
                 case .event(let event):
                     if case .content(let text) = event { reply += text }
                     emit(event)
+                case .usage(let usage, let window):
+                    emit(.usage(usage))
+                    if let window { report(window: window, providerID: providerID, model: model) }
                 case .completed:
                     emit(.finish("stop"))
                     break reading
@@ -341,6 +363,7 @@ actor CodexHost {
             // 停止、出错、出现工具调用：让 Codex 停下这一轮；线程不再复用，两边的历史可能已经对不上
             if let turnID { connection.fire("turn/interrupt", ["threadId": threadID, "turnId": turnID]) }
             connection.fire("thread/unsubscribe", ["threadId": threadID])
+            if case CodexError.toolUse = error { discard(connection) }
             throw error
         }
         guard !reply.isEmpty else {
@@ -355,7 +378,20 @@ actor CodexHost {
         }
     }
 
-    /// 开一个锁定的线程，返回线程 ID 和它开始时的思考强度。
+    /// 出现工具调用（包括分派子代理）时结束整个 app-server，下次提问时重新启动，线程账本随之清空。
+    ///
+    /// 子代理是同一个进程里的另一个线程：停下父线程这一轮并不会停下它，实测它会在后台接着跑完，继续消耗额度；
+    /// Docent 也收不到它的通知（`dispatch` 只转发订阅了的线程）。分派子代理的条目在子代理第一次调用模型前几秒就到了，
+    /// 这时结束进程，子代理什么都来不及做（plan.md #23）。代价是同时在答的其他请求也会失败，这种情况本来就不该出现。
+    private func discard(_ connection: CodexConnection) {
+        connection.terminate()
+        if self.connection === connection {
+            self.connection = nil
+            book = CodexThreadBook()
+        }
+    }
+
+    /// 开一个锁定的线程，返回线程 ID 和 Codex 报告的开始时的思考强度（用户 Codex 配置里的值，还没经过 `CodexEffort`）。
     private func startThread(_ connection: CodexConnection, request: CodexRequest, model: String) async throws -> (String, String?) {
         // 每次开线程前重新读用户配置的 MCP 服务器并逐个关掉，不依赖启动时记下的名单：
         // 启动期间同时到来的请求也一样锁定，用户中途改了 Codex 配置也跟得上
@@ -363,6 +399,7 @@ actor CodexHost {
         let servers = ((config["config"] as? [String: Any])?["mcp_servers"] as? [String: Any]).map { Array($0.keys) } ?? []
         var params: [String: Any] = [
             "baseInstructions": request.instructions,
+            "developerInstructions": CodexLockdown.developerInstructions,
             "ephemeral": true,
             "sandbox": "read-only",
             "approvalPolicy": "never",
@@ -387,16 +424,9 @@ actor CodexHost {
     /// 模型列表 Codex 有本地缓存，登录失效也可能照常返回。
     func listModels(config: ConnectionConfig) async throws -> ModelListing {
         let connection = try await connect(manualPath: config.baseURL)
-        var models: [[String: Any]] = []
-        var cursor: String?
-        repeat {
-            var params: [String: Any] = [:]
-            if let cursor { params["cursor"] = cursor }
-            let result = try await connection.request("model/list", params)
-            models += result["data"] as? [[String: Any]] ?? []
-            cursor = result["nextCursor"] as? String
-        } while cursor != nil
-        var listing = CodexEvents.listing(models, version: connection.version)
+        // 测试连接会更新设置里的列表，这个进程不用再在后台刷新
+        refreshed = connection
+        var listing = try await Self.models(connection)
         var notes = [listing.detail].compactMap { $0 }
         do {
             let limits = try await connection.request("account/rateLimits/read", [:], timeout: 20)
@@ -409,6 +439,41 @@ actor CodexHost {
         }
         listing.detail = notes.isEmpty ? nil : notes.joined(separator: tr("，", ", "))
         return listing
+    }
+
+    // MARK: 顺便得知的事
+
+    private static func models(_ connection: CodexConnection) async throws -> ModelListing {
+        var models: [[String: Any]] = []
+        var cursor: String?
+        repeat {
+            var params: [String: Any] = [:]
+            if let cursor { params["cursor"] = cursor }
+            let result = try await connection.request("model/list", params)
+            models += result["data"] as? [[String: Any]] ?? []
+            cursor = result["nextCursor"] as? String
+        } while cursor != nil
+        return CodexEvents.listing(models, version: connection.version)
+    }
+
+    /// 每个进程在第一次提问时在后台取一次模型列表，Codex 出了新模型也能在菜单里看到，不用去点「测试」。
+    /// 不挡着这次提问（新进程第一次取要一秒多），失败了也不管，下次启动进程再取。
+    private func refreshModelsInBackground(_ connection: CodexConnection, providerID: UUID) {
+        guard refreshed !== connection else { return }
+        refreshed = connection
+        let sink = discovered
+        Task.detached {
+            guard let listing = try? await Self.models(connection), !listing.names.isEmpty else { return }
+            sink.yield(.models(providerID: providerID, listing))
+        }
+    }
+
+    private func report(window: Int, providerID: UUID, model: String) {
+        guard !model.isEmpty else { return }
+        let key = "\(providerID.uuidString)|\(model)"
+        guard reportedWindows[key] != window else { return }
+        reportedWindows[key] = window
+        discovered.yield(.contextWindow(providerID: providerID, model: model, tokens: window))
     }
 
     // MARK: 进程
