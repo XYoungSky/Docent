@@ -31,6 +31,10 @@ STAGED="$STAGE/$APP_NAME.app"
 
 mkdir -p "$STAGED/Contents/MacOS" "$STAGED/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$STAGED/Contents/MacOS/$EXECUTABLE"
+# 去掉符号表：可执行文件从约 13 MB 减到 6 MB，运行不受影响。要对照崩溃日志里的地址时，
+# 用 .build 里没有去掉符号的那一份（同一次构建的）。
+# 它会提示签名失效，后面会重新签，不用管；真的失败时要说一声，不能悄悄退出
+strip -STx "$STAGED/Contents/MacOS/$EXECUTABLE" 2>"$STAGE/strip.log" || { print -u2 "去掉符号表失败："; cat "$STAGE/strip.log" >&2; exit 1; }
 cp Resources/Info.plist "$STAGED/Contents/Info.plist"
 cp -R Resources/Web "$STAGED/Contents/Resources/Web"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$STAGED/Contents/Resources/AppIcon.icns"
