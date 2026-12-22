@@ -278,7 +278,8 @@
 
   const LANG_LABELS = { js: 'javascript', ts: 'typescript', py: 'python', sh: 'shell', zsh: 'shell', bash: 'shell', yml: 'yaml', md: 'markdown', tex: 'latex' };
 
-  function codeBlock(code, lang, { preview = false } = {}) {
+  /** @param lazy 先放纯文字，`highlightLazily` 时才高亮（图下面折叠着的源码）。 */
+  function codeBlock(code, lang, { preview = false, lazy = false } = {}) {
     const label = LANG_LABELS[lang] || lang || 'text';
     const actions = [
       preview ? `<button type="button" class="ghost-btn" data-action="preview">${t('预览', 'Preview')}</button>` : '',
@@ -286,7 +287,19 @@
     ].join('');
     return `<div class="code-block"><div class="code-head"><span class="code-lang">${esc(label)}</span>` +
       `<span class="code-actions">${actions}</span></div>` +
-      `<pre><code class="hljs">${highlight(code, lang)}</code></pre></div>`;
+      (lazy ? `<pre><code class="hljs" data-lang="${esc(lang)}">${esc(code)}</code></pre></div>`
+        : `<pre><code class="hljs">${highlight(code, lang)}</code></pre></div>`);
+  }
+
+  /**
+   * 图下面的「源码」平时折叠着，很少有人点开；一张 SVG 高亮后有几百个节点，几十张图就是几万个，
+   * 占内存、拖慢排版。所以点开时才高亮。
+   */
+  function highlightLazily(details) {
+    for (const code of details.querySelectorAll('code[data-lang]')) {
+      code.innerHTML = highlight(code.textContent, code.dataset.lang);
+      code.removeAttribute('data-lang');
+    }
   }
 
   function expandButton() {
@@ -301,7 +314,7 @@
 
     if (lang === 'mermaid') {
       return `<div class="mermaid-block" data-state="pending"><div class="mermaid-canvas"></div>${expandButton()}` +
-        `<details class="figure-source"><summary>${t('源码', 'Source')}</summary>${codeBlock(code, 'mermaid')}</details></div>`;
+        `<details class="figure-source"><summary>${t('源码', 'Source')}</summary>${codeBlock(code, 'mermaid', { lazy: true })}</details></div>`;
     }
     const looksLikeSvg = /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code);
     if (lang === 'svg' || (looksLikeSvg && ['', 'xml', 'html'].includes(lang))) {
@@ -318,7 +331,7 @@
         canvas = `<div class="svg-canvas pending"><span class="figure-hint error">${t('图表输出不完整', 'Diagram incomplete')}</span></div>`;
       }
       return `<figure class="svg-figure">${canvas}${complete ? expandButton() : ''}` +
-        `<details class="figure-source"${complete || (env && env.streaming) ? '' : ' open'}><summary>${t('源码', 'Source')}</summary>${codeBlock(code, 'xml')}</details></figure>`;
+        `<details class="figure-source"${complete || (env && env.streaming) ? '' : ' open'}><summary>${t('源码', 'Source')}</summary>${codeBlock(code, 'xml', { lazy: true })}</details></figure>`;
     }
     return codeBlock(code, lang, { preview: lang === 'html' });
   };
@@ -346,6 +359,9 @@
     if (node.nodeName.toLowerCase() === 'use' && /^(xlink:)?href$/i.test(data.attrName) && !/^#/.test(data.attrValue || '')) {
       data.keepAttr = false;
     }
+    // DOMPurify 会删掉和 document 属性同名的 id（防止网页脚本拿错对象），模型给箭头起名 open、head 时，
+    // <marker> 就没了 id，图里的箭头全部消失。SVG 最终隔离成图片显示，碰不到页面，id 一律保留
+    if (data.attrName === 'id' && node.namespaceURI === 'http://www.w3.org/2000/svg') data.forceKeepAttr = true;
   });
 
   // ---------------------------------------------------------------- DOM 后处理
@@ -521,6 +537,79 @@
     }
   }
 
+  /** 修正错位（svg-tidy.js）后的图，按原文缓存：流式输出时整条回答反复重建，不重复量。 */
+  const figureCache = boundedCache(60);
+
+  /** 打开对话时先攒下全部的图，等所有消息都放进页面后一起量、一起显示（`flushFigures`）；平时为 null，立即处理。 */
+  let deferredFigures = null;
+
+  function showFigure(img, figure) {
+    if (figure.width) img.style.width = figure.width;
+    if (figure.ratio) img.style.aspectRatio = figure.ratio;
+    img.src = figure.src;
+  }
+
+  /** 一组 {svg, img, source} → 原文到成品的对照表。 */
+  function tidyFigures(jobs) {
+    const figures = new Map();
+    const fresh = [];
+    for (const job of jobs) {
+      if (figures.has(job.source)) continue;
+      figures.set(job.source, figureCache.get(job.source));
+      if (!figures.get(job.source)) fresh.push(job);
+    }
+    window.tidySvgs(fresh.map((job) => job.svg));
+    for (const { svg, source } of fresh) {
+      const width = svg.getAttribute('width');
+      const viewBox = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+      const natural = svgSize(svg);
+      const figure = { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup(svg)) };
+      if (!width || /%$/.test(width)) {
+        // 没有固定宽度：按 viewBox 的自然尺寸显示（不超过容器宽度）
+        figure.width = viewBox.length === 4 && viewBox[2] > 0 ? `${Math.max(viewBox[2], 240)}px` : '100%';
+      } else if (natural.width) {
+        figure.width = `${natural.width}px`;
+      }
+      // 先占好位置，图片晚一点加载时下面的内容不会跳
+      if (natural.width && natural.height) figure.ratio = `${natural.width} / ${natural.height}`;
+      figures.set(source, figure);
+      figureCache.set(source, figure);
+    }
+    return figures;
+  }
+
+  /** 每张 SVG 在 WebKit 里都是一个独立的小文档（实测 50 张约 26 MB）：打开旧对话时，图快滚到才加载。 */
+  const nearView = new IntersectionObserver((items) => {
+    for (const item of items) {
+      if (!item.isIntersecting) continue;
+      nearView.unobserve(item.target);
+      loadFigure(item.target);
+    }
+  }, { rootMargin: '1500px 0px' });
+
+  /** 还没加载的图 → 它的内容。 */
+  const waiting = new WeakMap();
+
+  function loadFigure(img) {
+    const figure = waiting.get(img);
+    if (!figure) return;
+    waiting.delete(img);
+    img.src = figure.src;
+  }
+
+  function flushFigures(jobs) {
+    if (!jobs.length) return;
+    const figures = tidyFigures(jobs);
+    for (const { img, source } of jobs) {
+      const figure = figures.get(source);
+      if (!figure.ratio) { showFigure(img, figure); continue; }
+      img.style.width = figure.width;
+      img.style.aspectRatio = figure.ratio;
+      waiting.set(img, figure);
+      nearView.observe(img);
+    }
+  }
+
   // SVG 统一转换为 <img>：样式与脚本被完全隔离，不会影响页面
   function isolateSvgs(root) {
     for (const svg of Array.from(root.querySelectorAll('svg'))) {
@@ -530,15 +619,14 @@
         svg.querySelectorAll('style').forEach((style) => style.remove());
         continue;
       }
-      const width = svg.getAttribute('width');
-      const viewBox = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
       const img = document.createElement('img');
       img.className = 'svg-image';
       img.alt = 'SVG';
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup(svg));
-      if (!width || /%$/.test(width)) {
-        // 没有固定宽度：按 viewBox 的自然尺寸显示（不超过容器宽度）
-        img.style.width = viewBox.length === 4 && viewBox[2] > 0 ? `${Math.max(viewBox[2], 240)}px` : '100%';
+      const job = { svg, img, source: svgMarkup(svg) };
+      if (deferredFigures) {
+        deferredFigures.push(job);
+      } else {
+        showFigure(img, tidyFigures([job]).get(job.source));
       }
       if (!svg.closest('.svg-canvas')) {
         const wrap = document.createElement('span');
@@ -582,21 +670,47 @@
 
   const mermaidCache = boundedCache(100);
   let mermaidLoader = null;
+  let mermaidFrame = null;
   let mermaidSeq = 0;
 
   function mermaidTheme() { return prefersDark.matches ? 'dark' : 'default'; }
 
+  /**
+   * Mermaid 在隐藏的独立页面（iframe）里运行，只把画好的 SVG 拿回来。它画每张图都要往页面里插样式表、反复量文字，
+   * 直接在对话页面里画时，整个对话的样式每次都要重算：几万个节点的对话里一张要 80–190 毫秒，独立页面里只要 13 毫秒。
+   * 用同一份 style.css，语言、字号也跟着对话页面（`matchPage`），量出来的文字大小才一致。
+   */
   function loadMermaid() {
     if (!mermaidLoader) {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+      frame.style.cssText = 'position: fixed; left: -10000px; top: 0; width: 900px; height: 600px; border: 0; visibility: hidden; pointer-events: none;';
+      frame.srcdoc = '<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head><body></body></html>';
+      mermaidFrame = frame;
       mermaidLoader = new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'vendor/mermaid.min.js';
-        s.onload = () => resolve(window.mermaid);
-        s.onerror = () => reject(new Error('Mermaid failed to load'));
-        document.head.append(s);
+        const failed = () => reject(new Error('Mermaid failed to load'));
+        frame.onerror = failed;
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          const script = doc.createElement('script');
+          script.src = new URL('vendor/mermaid.min.js', location.href).href;
+          script.onload = () => resolve(frame.contentWindow.mermaid);
+          script.onerror = failed;
+          doc.head.append(script);
+        };
+        document.body.append(frame);
       });
     }
     return mermaidLoader;
+  }
+
+  /** 语言会影响引号、箭头等符号用哪种字体，宽度不同。 */
+  function matchPage() {
+    const from = document.documentElement, to = mermaidFrame.contentDocument.documentElement;
+    to.lang = from.lang;
+    to.style.cssText = from.style.cssText;
+    mermaidFrame.contentDocument.body.className = document.body.classList.contains('serif') ? 'serif' : '';
   }
 
   /** 与界面一致的配色：浅色底上用陶土橙描边的浅色节点，深色模式对应一套暗色。 */
@@ -729,11 +843,6 @@
   // 其余都会报错。所有绘制排成一队，依次进行。
   let mermaidQueue = Promise.resolve();
 
-  /** mermaid.render 会在 body 下放临时节点（#mmd-N，出错时还有 #dmmd-N 容器），画完或出错后都要清掉。 */
-  function removeMermaidLeftovers() {
-    document.querySelectorAll('body > [id^="dmmd-"], body > [id^="mmd-"]').forEach((n) => n.remove());
-  }
-
   function renderMermaidIn(root, streaming) {
     const blocks = Array.from(root.querySelectorAll('.mermaid-block[data-state="pending"]'));
     if (!blocks.length) return;
@@ -742,6 +851,40 @@
       return;
     }
     mermaidQueue = mermaidQueue.then(() => drawMermaid(blocks)).catch(() => {});
+  }
+
+  /** 改动 change 前后，视野里的内容保持在原处（WebKit 不会自己补偿上面内容的高度变化）；跟随底部时仍停在底部。 */
+  function keepingPlace(change) {
+    const anchor = state.follow ? null : Array.from($thread.children).find((el) => el.getBoundingClientRect().bottom > 0);
+    const before = anchor && anchor.getBoundingClientRect().bottom;
+    change();
+    if (state.follow) scrollToBottom();
+    else if (anchor) {
+      const moved = anchor.getBoundingClientRect().bottom - before;
+      if (Math.abs(moved) > 0.5) window.scrollBy(0, moved);
+    }
+  }
+
+  async function renderMermaid(mermaid, source) {
+    const key = mermaidTheme() + '\u0000' + source;
+    const cached = mermaidCache.get(key);
+    if (cached) return cached;
+    let svg;
+    // 画图时留在独立页面里的临时节点，画完或出错后都清掉
+    const clear = () => mermaidFrame.contentDocument.body.replaceChildren();
+    try {
+      ({ svg } = await mermaid.render(`mmd-${++mermaidSeq}`, source));
+    } catch (e) {
+      // 常见的语法问题（节点文字里的括号等）自动修正后再试一次
+      const repaired = repairMermaid(source);
+      if (repaired === source) throw e;
+      clear();
+      ({ svg } = await mermaid.render(`mmd-${++mermaidSeq}`, repaired));
+    } finally {
+      clear();
+    }
+    mermaidCache.set(key, svg);
+    return svg;
   }
 
   async function drawMermaid(blocks) {
@@ -753,33 +896,38 @@
       for (const b of blocks) b.querySelector('.mermaid-canvas').innerHTML = `<span class="figure-hint error">${t('图表组件加载失败', 'Mermaid failed to load')}</span>`;
       return;
     }
+    matchPage();
     mermaid.initialize(mermaidConfig());
-    for (const block of blocks) {
+    // 每画一会儿就把画好的一批放进页面（一起放，只重新排版一次），再让出主线程，滚动和点按不会卡住
+    let done = [];
+    const show = () => {
+      const batch = done.filter(({ block }) => block.isConnected && block.dataset.state === 'pending');
+      done = [];
+      if (batch.length) keepingPlace(() => { for (const item of batch) item.show(); });
+    };
+    let since = performance.now();
+    // 打开对话时停在底部，从最后一张往前画
+    for (const block of blocks.reverse()) {
       // 排队期间这条回答可能已经重新渲染过，旧节点不用再画
       if (!block.isConnected || block.dataset.state !== 'pending') continue;
-      const source = mermaidSource(block);
       const canvas = block.querySelector('.mermaid-canvas');
       try {
-        let svg;
-        try {
-          ({ svg } = await mermaid.render(`mmd-${++mermaidSeq}`, source));
-        } catch (e) {
-          // 常见的语法问题（节点文字里的括号等）自动修正后再试一次
-          const repaired = repairMermaid(source);
-          if (repaired === source) throw e;
-          removeMermaidLeftovers();
-          ({ svg } = await mermaid.render(`mmd-${++mermaidSeq}`, repaired));
-        }
-        mermaidCache.set(mermaidTheme() + '\u0000' + source, svg);
-        canvas.innerHTML = svg;
-        block.dataset.state = 'done';
+        const svg = await renderMermaid(mermaid, mermaidSource(block));
+        done.push({ block, show() { canvas.innerHTML = svg; block.dataset.state = 'done'; } });
       } catch (e) {
-        canvas.innerHTML = `<span class="figure-hint error">${t('图表语法有误：', 'Diagram error: ')}${esc(String(e.message || e).split('\n')[0])}</span>`;
-        block.dataset.state = 'error';
-        block.querySelector('.figure-source').open = true;
+        done.push({ block, show() {
+          canvas.innerHTML = `<span class="figure-hint error">${t('图表语法有误：', 'Diagram error: ')}${esc(String(e.message || e).split('\n')[0])}</span>`;
+          block.dataset.state = 'error';
+          block.querySelector('.figure-source').open = true;
+        } });
       }
-      removeMermaidLeftovers();
+      if (performance.now() - since > 60) {
+        show();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        since = performance.now();
+      }
     }
+    show();
   }
 
   // ---------------------------------------------------------------- 消息渲染
@@ -1519,6 +1667,11 @@
 
   // ---------------------------------------------------------------- 交互
 
+  // toggle 不冒泡，用捕获；默认就展开的（图没画完整）放进页面时也会触发
+  $thread.addEventListener('toggle', (e) => {
+    if (e.target.open && e.target.matches('.figure-source')) highlightLazily(e.target);
+  }, true);
+
   function flashButton(btn) {
     const original = btn.innerHTML;
     btn.innerHTML = ICON_CHECK;
@@ -1671,7 +1824,15 @@
       if (payload.meta) state.meta = Object.assign(state.meta, payload.meta);
       applyMeta();
       state.animate = false;
-      for (const m of payload.messages || []) renderEntry(m);
+      nearView.disconnect();
+      deferredFigures = [];
+      try {
+        for (const m of payload.messages || []) renderEntry(m);
+      } finally {
+        const jobs = deferredFigures;
+        deferredFigures = null;
+        flushFigures(jobs);
+      }
       state.animate = true;
       emptyHTML = '';
       updateEmpty();
