@@ -48,12 +48,18 @@ struct ProviderTests {
 
     @Test("每种类型可选的思考强度都以“默认”开头")
     func effortOptions() {
-        for kind in ProviderPreset.allCases where kind.hasReasoningEffort {
+        for kind in ProviderPreset.allCases where !kind.reasoningEfforts.isEmpty {
             #expect(kind.reasoningEfforts.first == .auto)
         }
         #expect(!ProviderPreset.openRouter.reasoningEfforts.contains(.minimal))
-        #expect(ProviderPreset.kimiCode.reasoningEfforts == [.auto, .low, .high, .max])
-        #expect(!ProviderPreset.deepSeek.hasReasoningEffort)
+        for kind in [ProviderPreset.deepSeek, .kimiCode, .kimiPlatform] {
+            #expect(kind.reasoningEfforts == [.auto, .low, .high, .max])
+        }
+        #expect(ProviderPreset.custom.reasoningEfforts.isEmpty)
+        // Kimi 开放平台的 K2.x 不接受 reasoning_effort，K3 起才有
+        #expect(ProviderPreset.kimiPlatform.reasoningEfforts(model: "kimi-k2.6").isEmpty)
+        #expect(!ProviderPreset.kimiPlatform.reasoningEfforts(model: "kimi-k3.1-pro").isEmpty)
+        #expect(!ProviderPreset.kimiCode.reasoningEfforts(model: "k3").isEmpty)
     }
 }
 

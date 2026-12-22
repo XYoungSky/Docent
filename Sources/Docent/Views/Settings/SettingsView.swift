@@ -39,10 +39,12 @@ enum SettingsWindow {
 final class SettingsRouter {
     static let shared = SettingsRouter()
     var section: SettingsSection = .model
+    /// 系统提示词里还没应用的修改（界面语言代码 → 草稿），换页、关窗口后还在。
+    var promptDrafts: [String: String] = [:]
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case model, explain, explanationStyle, notes, recording, appearance, shortcuts, data
+    case model, explain, explanationStyle, systemPrompt, notes, recording, appearance, shortcuts, data
 
     /// 课堂录音只在 macOS 26+ 提供。
     static var visible: [SettingsSection] { allCases.filter { $0 != .recording || LectureController.isSupported } }
@@ -54,6 +56,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .model: tr("模型", "Model")
         case .explain: tr("讲解", "Tutor")
         case .explanationStyle: tr("讲解风格", "Explanation style")
+        case .systemPrompt: tr("系统提示词", "System prompt")
         case .notes: tr("学习档案", "Study notes")
         case .recording: tr("课堂录音", "Lectures")
         case .appearance: tr("外观", "Appearance")
@@ -67,6 +70,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .model: "cpu"
         case .explain: "sparkles"
         case .explanationStyle: "slider.horizontal.3"
+        case .systemPrompt: "text.alignleft"
         case .notes: "person.text.rectangle"
         case .recording: "mic"
         case .appearance: "paintbrush"
@@ -118,6 +122,7 @@ struct SettingsView: View {
                     case .model: ModelSettings()
                     case .explain: ExplainSettings()
                     case .explanationStyle: ExplanationStyleSettings()
+                    case .systemPrompt: SystemPromptSettings()
                     case .notes: NotesSettings()
                     case .recording: RecordingSettings()
                     case .appearance: AppearanceSettings()

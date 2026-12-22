@@ -225,17 +225,7 @@ private struct Composer: View {
 
                 Spacer(minLength: 0)
 
-                // DeepSeek 的深度思考开关（关闭后回答更快）
-                if model.settings.activeProvider.kind.hasThinkingToggle {
-                    Button {
-                        model.settings.thinking.toggle()
-                    } label: {
-                        Label(tr("思考", "Think"), systemImage: "brain")
-                            .symbolEffect(.bounce, value: model.settings.thinking)
-                    }
-                    .buttonStyle(OutlineButtonStyle(isOn: model.settings.thinking))
-                    .help(tr("深度思考", "Deep thinking") + ShortcutStore.shared.hint(.toggleThinking))
-                }
+                ThinkingMenu()
                 sendButton
             }
         }
@@ -285,6 +275,41 @@ private struct Composer: View {
         .help(streaming ? tr("停止", "Stop") + ShortcutStore.shared.hint(.stop) : tr("发送 ↩︎ · 换行 ⌥↩︎", "Send ↩︎ · New line ⌥↩︎"))
         .animation(Motion.content, value: active)
         .animation(Motion.content, value: streaming)
+    }
+}
+
+/// 思考强度：对正在用的服务商生效，下一次提问起用。DeepSeek 还可以整个关掉（关闭后回答更快）；
+/// 不能调的服务商和模型不显示。
+private struct ThinkingMenu: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        let hasToggle = settings.activeProvider.kind.hasThinkingToggle
+        let options = settings.effortOptions
+        let off = hasToggle && !settings.thinking
+        let current = settings.shownEffort
+        if hasToggle || !options.isEmpty {
+            PopMenuButton(trailing: true, style: OutlineButtonStyle(isOn: !off)) {
+                var items = [PopMenuItem.header(tr("思考强度", "Thinking effort"))]
+                if hasToggle {
+                    items.append(PopMenuItem(tr("关闭思考", "Thinking off"), checked: off) { settings.thinking = false })
+                }
+                items += options.map { effort in
+                    PopMenuItem(effort.title, checked: !off && effort == current) {
+                        settings.activeProvider.reasoningEffort = effort
+                        if hasToggle { settings.thinking = true }
+                    }
+                }
+                return items
+            } label: {
+                Label(off ? tr("不思考", "No thinking") : current == .auto ? tr("思考", "Think") : tr("思考 · ", "Think · ") + current.title,
+                      systemImage: "brain")
+                    .lineLimit(1)
+            }
+            .fixedSize()
+            .help(tr("思考强度：越高越准确，也更慢、更贵", "Thinking effort: higher is more accurate, slower and costlier")
+                  + (hasToggle ? ShortcutStore.shared.hint(.toggleThinking) : ""))
+        }
     }
 }
 

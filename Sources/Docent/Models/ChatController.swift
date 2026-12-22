@@ -389,6 +389,7 @@ final class ChatController {
             pageImageJPEG: image,
             explanationStyle: settings.explanationStyle
         )
+        context.instructions = settings.customInstructions
         context.profile = String(settings.learnerProfile.prefix(AppSettings.profileLimit))
         context.courseNotes = course.map { settings.courseNotes(for: $0) } ?? ""
         context.record = record?.text

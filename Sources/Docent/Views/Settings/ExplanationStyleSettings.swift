@@ -30,13 +30,33 @@ struct ExplanationStyleSettings: View {
 
             HStack {
                 Spacer()
-                Button(tr("恢复默认", "Restore Defaults")) {
-                    withAnimation(Motion.content) { settings.explanationStyle = ExplanationStyle() }
-                }
+                Button(tr("恢复默认", "Restore Defaults")) { restore() }
                 .buttonStyle(OutlineButtonStyle())
                 .disabled(style == ExplanationStyle())
             }
         }
+    }
+}
+
+extension ExplanationStyleSettings {
+    /// 自己写了要求时，先问要不要一起清掉。
+    private func restore() {
+        let settings = settings
+        let custom = settings.explanationStyle.custom
+        guard !settings.explanationStyle.trimmedCustom.isEmpty else {
+            withAnimation(Motion.content) { settings.explanationStyle = ExplanationStyle() }
+            return
+        }
+        PopMenu.shared.show([
+            .header(tr("自定义要求是你自己写的，删除后无法恢复", "Your custom instructions can't be recovered once deleted")),
+            PopMenuItem(tr("只恢复上面的选项", "Restore the options only"), icon: "arrow.counterclockwise") {
+                withAnimation(Motion.content) { settings.explanationStyle = ExplanationStyle(custom: custom) }
+            },
+            PopMenuItem(tr("全部恢复，删除自定义要求", "Restore everything and delete them"), icon: "trash", destructive: true) {
+                withAnimation(Motion.content) { settings.explanationStyle = ExplanationStyle() }
+            },
+            PopMenuItem(tr("取消", "Cancel"), icon: "xmark") {},
+        ], placement: .at(NSEvent.mouseLocation), in: NSApp.keyWindow, minWidth: 220)
     }
 }
 

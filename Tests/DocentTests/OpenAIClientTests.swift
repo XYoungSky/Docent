@@ -33,9 +33,40 @@ struct RequestBodyTests {
         #expect(json["reasoning"] == nil)
     }
 
+    @Test("DeepSeek 用 reasoning_effort，和 thinking 一起发；关掉思考时不发强度", arguments: [ReasoningEffort.low, .high, .max])
+    func deepSeekEffort(_ effort: ReasoningEffort) throws {
+        let (on, optional) = try body(config(.deepSeek, effort: effort))
+        #expect(on["reasoning_effort"] as? String == effort.rawValue)
+        #expect((on["thinking"] as? [String: Any])?["type"] as? String == "enabled")
+        #expect(optional.contains("reasoning_effort"))
+        let (off, _) = try body(config(.deepSeek, effort: effort, thinking: false))
+        #expect(off["reasoning_effort"] == nil)
+        #expect((off["thinking"] as? [String: Any])?["type"] as? String == "disabled")
+    }
+
+    @Test("Kimi 开放平台：K3 发 reasoning_effort、不发 thinking；K2.x 都不发")
+    func kimiPlatformEffort() throws {
+        var k3 = config(.kimiPlatform, effort: .low)
+        k3.model = "kimi-k3.1-pro"
+        let (json, _) = try body(k3)
+        #expect(json["reasoning_effort"] as? String == "low")
+        #expect(json["thinking"] == nil)
+        k3.model = "kimi-k2.7-code"
+        #expect(try body(k3).json["reasoning_effort"] == nil)
+    }
+
+    @Test("DeepSeek 选“最高”时思考很长，max_tokens 放宽；其他情况不变")
+    @MainActor
+    func maxOutputForEffort() {
+        #expect(ChatRecovery.maxOutput(for: config(.deepSeek, effort: .max)) == 65_536)
+        #expect(ChatRecovery.maxOutput(for: config(.deepSeek, effort: .max, thinking: false)) == ChatRecovery.defaultMaxOutput)
+        #expect(ChatRecovery.maxOutput(for: config(.deepSeek, effort: .high)) == ChatRecovery.defaultMaxOutput)
+        #expect(ChatRecovery.maxOutput(for: config(.kimiCode, effort: .max)) == ChatRecovery.defaultMaxOutput)
+    }
+
     @Test("默认强度不发送")
     func autoEffortOmitted() throws {
-        for kind in [ProviderPreset.openRouter, .kimiCode] {
+        for kind in [ProviderPreset.openRouter, .kimiCode, .kimiPlatform, .deepSeek] {
             let (json, _) = try body(config(kind, effort: .auto))
             #expect(json["reasoning"] == nil && json["reasoning_effort"] == nil)
         }
@@ -46,7 +77,7 @@ struct RequestBodyTests {
     func unsupportedEffortOmitted() throws {
         let cases: [(ProviderPreset, ReasoningEffort)] = [
             (.kimiCode, .medium), (.kimiCode, .none), (.openRouter, .minimal),
-            (.deepSeek, .high), (.kimiPlatform, .high), (.custom, .high),
+            (.deepSeek, .medium), (.kimiPlatform, .xhigh), (.custom, .high),
         ]
         for (kind, effort) in cases {
             let (json, optional) = try body(config(kind, effort: effort))

@@ -137,6 +137,9 @@ enum OpenAIClient {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 180
         config.timeoutIntervalForResource = 1800
+        // 回答、模型列表、余额都不需要缓存：默认会写进 ~/Library/Caches，占地方，余额还可能读到旧的
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: config)
     }()
 
@@ -210,10 +213,8 @@ enum OpenAIClient {
         if config.kind.hasThinkingToggle {
             add("thinking", ["type": config.thinking ? "enabled" : "disabled"])
         }
-        // 思考强度：Kimi Code 用 reasoning_effort，OpenRouter 用统一的 reasoning.effort；不设置时使用模型默认值。
-        // 只发这个接口类型支持的取值（改过接口类型后，保存的值可能不在其中）
-        let effort = config.reasoningEffort
-        if effort != .auto, config.kind.reasoningEfforts.contains(effort) {
+        // 思考强度：DeepSeek、Kimi 用 reasoning_effort，OpenRouter 用统一的 reasoning.effort；不设置时使用模型默认值
+        if let effort = config.sentEffort {
             if config.kind == .openRouter {
                 add("reasoning", ["effort": effort.rawValue])
             } else {
@@ -418,6 +419,11 @@ enum OpenAIClient {
         baseURL.lowercased().contains("moonshot")
     }
 
+    /// Kimi 开放平台的 K2.x（`kimi-k2.6`、`kimi-k2.7-code` 等）：不接受 `reasoning_effort`，K3 起才能调强度。
+    static func isKimiK2(_ model: String) -> Bool {
+        model.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("kimi-k2")
+    }
+
     /// OpenRouter 上的 Claude 模型：`anthropic/…`，或总是指向最新版的 `~anthropic/…`。
     static func isAnthropicModel(_ model: String) -> Bool {
         let name = model.lowercased()
@@ -501,13 +507,44 @@ enum OpenAIClient {
 
     /// 获取模型列表，同时用来测试连接是否可用。
     static func listModels(config: ConnectionConfig) async throws -> ModelListing {
-        var request = try request(config, path: "models")
+        let json = try JSONSerialization.jsonObject(with: try await get("models", config)) as? [String: Any]
+        return parseModels(json?["data"] as? [[String: Any]] ?? [])
+    }
+
+    private static func get(_ path: String, _ config: ConnectionConfig) async throws -> Data {
+        var request = try request(config, path: path)
         request.timeoutInterval = 20
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw httpError(status, data, config) }
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return parseModels(json?["data"] as? [[String: Any]] ?? [])
+        return data
+    }
+
+    /// 账户的剩余额度（`AccountBalance`）。
+    static func balance(config: ConnectionConfig) async throws -> AccountBalance {
+        guard let (base, path) = balanceEndpoint(config) else { throw AccountBalance.Failure.unavailable }
+        var target = config
+        target.baseURL = base
+        do {
+            return try AccountBalance.parse(try await get(path, target), kind: config.kind, baseURL: config.baseURL)
+        } catch APIError.http(let code, _) where code == 404 || code == 405 {
+            throw AccountBalance.Failure.unavailable
+        }
+    }
+
+    /// 查额度的地址。始终在用户填的主机上，只调整路径：DeepSeek 的余额接口不在 /v1 下面，地址带着 /v1、/beta 时去掉。
+    static func balanceEndpoint(_ config: ConnectionConfig) -> (base: String, path: String)? {
+        switch config.kind {
+        case .deepSeek:
+            var base = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            for suffix in ["/", "/chat/completions", "/models", "/", "/v1", "/beta", "/"] {
+                while base.hasSuffix(suffix) { base.removeLast(suffix.count) }
+            }
+            return (base, "user/balance")
+        case .kimiPlatform: return (config.baseURL, "users/me/balance")
+        case .kimiCode: return (config.baseURL, "usages")
+        case .openRouter, .codex, .custom: return nil
+        }
     }
 
     static func parseModels(_ entries: [[String: Any]]) -> ModelListing {

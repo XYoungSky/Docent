@@ -76,6 +76,11 @@ struct TaskModelTests {
             #expect(!settings.connection(for: .lectureTranscript).thinking)
             #expect(!settings.connection(for: .record).thinking)
             #expect(settings.connection(for: .lectureSupplements).thinking)
+            // 强度跟着封顶；关掉思考的任务不发强度
+            settings.activeProvider.reasoningEffort = .max
+            #expect(settings.connection(for: .chat).sentEffort == .max)
+            #expect(settings.connection(for: .lectureSupplements).sentEffort == .high)
+            #expect(settings.connection(for: .record).sentEffort == nil)
         }
     }
 

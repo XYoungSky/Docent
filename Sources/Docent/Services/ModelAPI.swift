@@ -16,4 +16,9 @@ enum ModelAPI {
             ? .models(try await CodexHost.shared.listModels(config: config))
             : try await OpenAIClient.testConnection(config: config)
     }
+
+    /// 账户的剩余额度；`ProviderPreset.hasBalance` 的服务商才有（Codex 的订阅额度在「测试连接」里显示）。
+    static func balance(config: ConnectionConfig) async throws -> AccountBalance {
+        try await OpenAIClient.balance(config: config)
+    }
 }

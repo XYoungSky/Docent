@@ -48,6 +48,8 @@ struct ContextMeter: View {
 }
 
 private struct ContextDetail: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppSettings.self) private var settings
     let chat: ChatController
     let report: ContextReport?
     @ViewState private var showRecord = false
@@ -80,12 +82,22 @@ private struct ContextDetail: View {
             Divider()
             recordSection
 
+            // 正在用的服务商还剩多少额度（DeepSeek、Kimi）；查不到时不显示，原因在设置里看
+            if case .loaded(let balance, _) = model.balances.states[settings.activeProviderID] {
+                Divider()
+                Text(tr("剩余额度：", "Balance: ") + balance.summary)
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(balance.isLow ? Theme.danger : Theme.text2)
+                    .help(balance.detail() ?? "")
+            }
+
             Button(tr("编辑学习档案…", "Edit study notes…")) { SettingsWindow.show(.notes) }
                 .buttonStyle(TextButtonStyle(font: .system(size: 12)))
         }
         .padding(16)
         .frame(width: 300, alignment: .leading)
         .background(Theme.panel)
+        .onAppear { model.balances.refreshIfStale(settings.connection) }
     }
 
     private func summary(_ report: ContextReport) -> String {

@@ -24,6 +24,8 @@ final class AppModel {
     let settings = AppSettings()
     let library = CourseLibrary()
     let stats = StatsStore()
+    /// 服务商账户的剩余额度。
+    let balances = BalanceStore()
     let chat: ChatController
     /// 课堂录音（macOS 26+）。
     let lectures: LectureController

@@ -115,7 +115,7 @@ struct ModelRef: Codable, Equatable, Sendable {
     var model: String
     /// 深度思考（DeepSeek 类型）。
     var thinking: Bool?
-    /// 思考强度（Kimi Code、OpenRouter 类型）。
+    /// 思考强度（能调强度的类型，见 `ProviderPreset.reasoningEfforts`）。
     var reasoningEffort: ReasoningEffort?
 
     init(providerID: UUID, model: String, thinking: Bool? = nil, reasoningEffort: ReasoningEffort? = nil) {

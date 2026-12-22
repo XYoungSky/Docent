@@ -31,6 +31,12 @@ enum ChatRecovery {
     /// 没有学到上限时 max_tokens 最多发这么多：足够长的回答，又不至于在按 max_tokens 计算限额的服务上占用太多。
     static let defaultMaxOutput = 32_768
 
+    /// 这个连接的 max_tokens 上限。思考也算在 max_tokens 里：DeepSeek 选「最高」时想得很长（它自己的默认值是 128K），
+    /// 仍按 32K 发，可能还没开始回答就被截断。
+    static func maxOutput(for config: ConnectionConfig) -> Int {
+        config.kind == .deepSeek && config.sentEffort == .max ? 65_536 : defaultMaxOutput
+    }
+
     /// max_tokens：把上下文窗口里输入用剩的部分留给回答（留 10% 余量），并受这个模型已知的上限约束。
     /// 不发送时服务商用自己的默认值，往往远小于留出的空间，回答容易被截断。
     /// - Parameter estimatedInput: 不含截图的输入估算（未经校准）。
@@ -41,7 +47,7 @@ enum ChatRecovery {
         let window = settings.contextWindow(config.providerID, config.model)
         let input = Int(Double(estimatedInput) * (quirks.tokenScale ?? 1)) + (hasImage ? TokenEstimate.image : 0)
         let room = window - input * 11 / 10 - 512
-        let cap = settings.outputCap(config.providerID, config.model, limit: quirks.maxOutput ?? defaultMaxOutput)
+        let cap = settings.outputCap(config.providerID, config.model, limit: quirks.maxOutput ?? maxOutput(for: config))
         return room >= 1_024 ? min(room, cap) : nil
     }
 

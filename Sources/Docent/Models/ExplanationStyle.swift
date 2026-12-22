@@ -146,7 +146,10 @@ struct ExplanationStyle: Equatable {
         var lines = [tr("【讲解方式】", "[Explanation style]")] + rules.map { "- " + $0 }
         let custom = trimmedCustom
         if !custom.isEmpty {
-            lines.append(tr("- 学生自己写的要求：", "- The student's own requests: ") + custom.replacingOccurrences(of: "\n", with: " "))
+            // 分行写的要求保留分行（缩进成这一条下面的内容），压成一行后几条要求会连在一起，不好分辨
+            let requests = custom.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            lines.append(tr("- 学生自己写的要求：", "- The student's own requests: ")
+                         + (requests.count == 1 ? requests[0] : requests.map { "\n  " + $0 }.joined()))
         }
         return lines.joined(separator: "\n")
     }

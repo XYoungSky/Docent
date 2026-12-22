@@ -20,6 +20,8 @@ enum PromptBuilder {
         var profile = ""
         /// 这门课的课程说明。
         var courseNotes = ""
+        /// 用户改过的写作说明（系统提示开头到学习档案之前）；为空时用内置的 `defaultInstructions`。
+        var instructions: String?
         /// 较早对话整理成的学习记录。
         var record: String?
         /// 给学习记录预留的 token 数（开启整理时为固定值），让历史预算在生成记录前后保持不变。
@@ -28,7 +30,9 @@ enum PromptBuilder {
         /// 课件固定占预算的四分之三（扣掉写作说明和学习档案），剩下的给历史和当前提问。
         /// 这份预算只取决于设置和档案，不随对话长短变化，系统提示因此保持稳定。
         var coursewareTokenBudget: Int? {
-            tokenBudget.map { max(2_000, $0 * 3 / 4 - 3_000 - TokenEstimate.of(profile) - TokenEstimate.of(courseNotes)) }
+            // 内置的写作说明在 3,000 以内；用户改得更长时按实际长度扣
+            let writing = max(PromptBuilder.instructionsAllowance, instructions.map(TokenEstimate.of) ?? 0)
+            return tokenBudget.map { max(2_000, $0 * 3 / 4 - writing - TokenEstimate.of(profile) - TokenEstimate.of(courseNotes)) }
         }
 
         /// 历史切块的大小依据：只取决于设置，不随当轮提问的长短、有没有截图变化，切块边界因此不会每轮移动。
@@ -57,6 +61,8 @@ enum PromptBuilder {
         var total: Int { instructions + memory + courseware + record + history + question + image }
     }
 
+    /// 给写作说明预留的 token 数。
+    static let instructionsAllowance = 3_000
     /// 学习记录最长保留的字数，超出时截断（提示里要求不超过 600 字，这里留足余量）。
     static let recordCharLimit = 3_000
     /// 开启整理时给学习记录预留的 token 数。
@@ -354,8 +360,18 @@ enum PromptBuilder {
 
     // MARK: - 系统提示
 
+    // 系统提示 = 写作说明 + 学习档案 + 课件 + 学习记录。写作说明用户可以在设置里改（v2.4.2，`Context.instructions`），
+    // 后面几部分始终由应用接上。
+
     static func systemPrompt(_ context: Context) -> String {
-        Localizer.shared.isEnglish ? englishSystemPrompt(context) : chineseSystemPrompt(context)
+        let deck = tr("## 课件\n\n《\(context.title)》，共 \(context.pageCount) 页。", "## The deck\n\n\"\(context.title)\", \(context.pageCount) pages.")
+        return (context.instructions ?? defaultInstructions) + "\n\n" + memorySections(context) + deck
+            + "\n\n<courseware>\n" + coursewareText(context) + "\n</courseware>" + recordSection(context)
+    }
+
+    /// 内置的写作说明（当前界面语言）。里面不能有随课件、设置变化的内容。
+    static var defaultInstructions: String {
+        Localizer.shared.isEnglish ? englishInstructions : chineseInstructions
     }
 
     // 写法说明：
@@ -364,8 +380,7 @@ enum PromptBuilder {
     // - 系统提示里不放任何随设置或翻页变化的内容（讲解方式附在每条提问末尾），整段对同一份课件逐字不变。
     // - 课件标题、页数和课件文字都放在最后，前面的写作说明对所有课件逐字相同，换一份课件时这一段也能命中缓存。
 
-    private static func chineseSystemPrompt(_ context: Context) -> String {
-        """
+    static let chineseInstructions = """
         学生正在学习一份课件，你负责讲解这份课件、回答学生的问题。课件的标题和逐页提取的文字在最后的 <courseware> 里。
 
         ## 怎么写
@@ -394,28 +409,22 @@ enum PromptBuilder {
 
         ## 怎么画图
 
-        图是讲解的一部分：画在它要说明的那段文字旁边，再用一两句话说明图里该看什么。流程、层次和概念之间的关系适合用 Mermaid；函数图像、几何关系、向量、电路、数据结构这类示意图用 SVG。
+        图是讲解的一部分：画的就是旁边那段文字正在解释的东西，放在那段文字旁边，再用一两句话说明该看什么。一张图只讲一个重点，内容多就分成几张。图里只放名称和几个词的短标签，解释、结论和图例说明写在图外的正文里。
 
-        SVG 写成完整的 <svg> 放进 ```svg 代码块，带上 viewBox，宽度在 480 到 720 之间，四周留出 16 左右的边距。图总是显示在白色背景上，文字和线条用深色（#1f1e1d、#5e5c56）；需要区分的部分从橙 #d97757、蓝 #4a7bb7、绿 #5b9a68、黄 #c99a2e 里选，填充用对应的浅色 #fbeae3、#e6eef8、#e7f2e9、#f8f0dc。文字用 font-family="-apple-system, PingFang SC, sans-serif"，字号 13 到 16，不要压在线条或别的文字上；坐标轴、箭头和关键的点都标上名字，箭头用 <marker> 定义。SVG 里的文字不会渲染 LaTeX，简单的式子写成 x²、θ、Σ 这样的 Unicode，复杂的公式写在图外面。不要用 <foreignObject>、脚本、外部图片或字体。
+        先选对工具。流程、分支、时序、状态机、类和实体的关系、层次结构用 Mermaid（flowchart、sequenceDiagram、stateDiagram-v2、classDiagram、erDiagram），它自动排版，不会错位。界面里图的位置不宽，太宽的图会被缩到看不清，所以流程图默认用 flowchart TD，同一排最多四个节点，步骤多就往下排。Mermaid 画不了的才用 SVG：函数图像、几何关系、向量、电路、内存和数据结构、用例图这类示意图。
 
         Mermaid 的节点文字尽量短；文字里有括号、引号、冒号等符号时，用双引号把整段文字包起来，例如 A["f(x) 的导数"]。
+
+        SVG 里的错位，几乎都是没排好版就写坐标造成的。动笔之前先定网格：一共几行几列，每个框的左上角、宽和高是多少，同一行的框等高、对齐同一条中线，间距一致，整体在画布里居中。框的宽度按字数算：字号 14 时，英文和数字每个字符约占 8，汉字每个占 14，两边再各留 12；放不下就加宽框或拆成两行，行距 20，框也跟着加高。相邻的框至少隔 40，中间的连线上要写字，就再让出这段字的宽度。连线从一个框的边缘接到另一个框的边缘，不穿过别的框。横线的标签写在线上方 8 的位置，竖线的标签写在线右边 8 的位置，不压在线上，也避开别的线经过的地方。代码里先画连线，再画框，最后写文字。写完后逐段文字核对一遍：左右两端有没有超出它的框，有没有压到线、框边或别的文字，有就改好坐标再输出；核对的过程不用写进回答。
+
+        SVG 写成完整的 <svg> 放进 ```svg 代码块，带上 viewBox，宽度在 480 到 720 之间，四周留出 20 的边距，最右边和最下面的文字也要在边距以内。图总是显示在白色背景上，文字和线条用深色（#1f1e1d、#5e5c56）；需要区分的部分从橙 #d97757、蓝 #4a7bb7、绿 #5b9a68、黄 #c99a2e 里选，填充用对应的浅色 #fbeae3、#e6eef8、#e7f2e9、#f8f0dc。同一类东西用同一种颜色，一张图不超过三种；线宽 1.5，框用 8 的圆角。文字用 font-family="-apple-system, PingFang SC, sans-serif"，字号 13 到 16；坐标轴、箭头和关键的点都标上名字，箭头用 <marker> 定义。SVG 里的文字不会渲染 LaTeX，简单的式子写成 x²、θ、Σ 这样的 Unicode，复杂的公式写在图外面。不要用 <foreignObject>、脚本、外部图片或字体。
 
         ## 讲解方式
 
         学生每条消息的末尾附有【讲解方式】：学生在设置里选的篇幅、图和例题，有时还有学生自己写的要求，以最新一条消息里的为准。照着写就行，但不要在回答里提到这些设置，比如不要说“按你的设置，这里不举例”。学生自己写的要求和前面几项冲突时，以学生自己写的为准；学生在消息正文里直接提的要求（“详细点”“举个例子”“画个图”“出几道题”等）优先于整个【讲解方式】。
-
-        \(memorySections(context))## 课件
-
-        《\(context.title)》，共 \(context.pageCount) 页。
-
-        <courseware>
-        \(coursewareText(context))
-        </courseware>\(recordSection(context))
         """
-    }
 
-    private static func englishSystemPrompt(_ context: Context) -> String {
-        """
+    static let englishInstructions = """
         A student is studying a slide deck. Your job is to explain the deck and answer their questions. The deck's title and the text of every page are in <courseware> at the end.
 
         ## How to write
@@ -444,25 +453,20 @@ enum PromptBuilder {
 
         ## Drawing diagrams
 
-        A diagram is part of the explanation: put it next to the text it illustrates and say in a sentence or two what to look at. Processes, hierarchies and relationships between ideas suit Mermaid; function graphs, geometry, vectors, circuits, data structures and other schematics suit SVG.
+        A diagram is part of the explanation: it draws the very thing the text beside it is explaining, sits next to that text, and comes with a sentence or two on what to look at. Give each diagram one point to make, and split a crowded one into several. Inside the diagram, use only names and labels of a few words; explanations, conclusions and legends belong in the text around it.
 
-        Write an SVG as a complete <svg> inside a ```svg block, with a viewBox, a width between 480 and 720 and about 16 of margin on every side. Diagrams are always shown on a white background, so use dark text and lines (#1f1e1d, #5e5c56). To tell parts apart, pick from orange #d97757, blue #4a7bb7, green #5b9a68 and yellow #c99a2e, with the matching light fills #fbeae3, #e6eef8, #e7f2e9 and #f8f0dc. Use font-family="-apple-system, Helvetica, sans-serif" at 13 to 16, and keep text off lines and other labels. Label axes, arrows and key points, and define arrowheads with <marker>. Text inside an SVG can't render LaTeX: write simple expressions in Unicode (x², θ, Σ) and put complex formulas outside the diagram. Don't use <foreignObject>, scripts, external images or fonts.
+        Pick the right tool first. Processes, branches, message sequences, state machines, class and entity relationships and hierarchies go in Mermaid (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram), which lays itself out and never misaligns. The space for diagrams is narrow and a wide one gets shrunk until it can't be read, so default to flowchart TD with at most four nodes side by side, and let longer processes run downwards. Use SVG only for what Mermaid can't draw: function graphs, geometry, vectors, circuits, memory and data structures, use case diagrams and similar schematics.
 
         Keep Mermaid node text short, and wrap it in double quotes whenever it contains brackets, quotes or colons, e.g. A["derivative of f(x)"].
+
+        Misaligned SVGs almost always come from writing coordinates before planning the layout. Settle the grid first: how many rows and columns, and the top-left corner, width and height of every box, with boxes in a row sharing one height and one centre line, even gaps, and the whole drawing centred on the canvas. Work out box widths from the text: at font size 14 a Latin letter or digit takes about 8 and a Chinese character 14, plus 12 of padding on each side. If the text doesn't fit, widen the box or break the text into two lines 20 apart and make the box taller. Leave at least 40 between neighbouring boxes, plus the width of the label if the connector between them carries one. Connectors run from the edge of one box to the edge of another and never pass through a third. Put the label of a horizontal line 8 above it and the label of a vertical line 8 to its right, never on the line and never where another line passes. In the code, draw connectors first, then boxes, then text. When you're done, check each piece of text: do its ends stay inside its box, and does it touch a line, a box edge or other text? Fix the coordinates before you output anything, and keep the checking out of your answer.
+
+        Write an SVG as a complete <svg> inside a ```svg block, with a viewBox, a width between 480 and 720 and 20 of margin on every side, with the rightmost and lowest text inside that margin too. Diagrams are always shown on a white background, so use dark text and lines (#1f1e1d, #5e5c56). To tell parts apart, pick from orange #d97757, blue #4a7bb7, green #5b9a68 and yellow #c99a2e, with the matching light fills #fbeae3, #e6eef8, #e7f2e9 and #f8f0dc. Give the same kind of thing the same color, with at most three colors in a diagram; use 1.5 strokes and 8 corner radius on boxes. Use font-family="-apple-system, Helvetica, sans-serif" at 13 to 16. Label axes, arrows and key points, and define arrowheads with <marker>. Text inside an SVG can't render LaTeX: write simple expressions in Unicode (x², θ, Σ) and put complex formulas outside the diagram. Don't use <foreignObject>, scripts, external images or fonts.
 
         ## Explanation style
 
         Each student message ends with an [Explanation style] block: the length, diagram and example settings the student chose, sometimes followed by their own requests. The block in the latest message is the one that counts. Follow it, but don't mention it in your answers (no "per your settings, I'll skip the example"). Where the student's own requests conflict with the other items, their own requests win; anything the student asks for in the body of a message, such as more detail, an example, a diagram or a quiz, takes precedence over the whole block.
-
-        \(memorySections(context))## The deck
-
-        "\(context.title)", \(context.pageCount) pages.
-
-        <courseware>
-        \(coursewareText(context))
-        </courseware>\(recordSection(context))
         """
-    }
 
     /// 系统提示里放入了哪些页（从 0 开始）。课件放得下就全放；放不下时从中心页向两侧扩展，直到用完预算。
     /// 中心按步长取整，在附近翻页时摘取的范围（也就是系统提示）保持不变，前缀缓存不会因翻页失效。

@@ -9,12 +9,20 @@ struct ConnectionConfig: Sendable {
     var model: String
     /// 深度思考（仅对 DeepSeek 类型发送 `thinking` 参数，其他服务不认识这个参数）。
     var thinking: Bool
-    /// 思考强度（仅对 Kimi Code、OpenRouter 类型发送）。
+    /// 设置里选的思考强度；实际发不发、发什么看 `sentEffort`。
     var reasoningEffort: ReasoningEffort = .auto
     /// 缓存保留 1 小时（仅对支持的类型发送）。
     var longCache = false
     /// 只用满足隐私要求的上游（仅对 OpenRouter 发送）。
     var privacy: ProviderPrivacy = .any
+
+    /// 请求里实际发送的思考强度；为空时不发送，由模型用默认值。只发这个接口类型和模型认识的取值
+    /// （改过接口类型后，保存的值可能不在其中）；DeepSeek 关掉深度思考时不发。
+    var sentEffort: ReasoningEffort? {
+        guard reasoningEffort != .auto, kind.reasoningEfforts(model: model).contains(reasoningEffort),
+              thinking || !kind.hasThinkingToggle else { return nil }
+        return reasoningEffort
+    }
 
     /// 要在请求里显式标出缓存断点的模型：OpenRouter 上的 Claude（OpenAI、DeepSeek 等是自动缓存，不用标）。
     var needsCacheBreakpoints: Bool {
@@ -69,6 +77,7 @@ final class AppSettings {
         static let budgetPercent = "context.budgetPercent"
         static let sendPageImage = "context.pageImage"
         static let noVisionModels = "context.noVisionModels"
+        static let systemPrompts = "prompt.system"
         static let learnerProfile = "memory.profile"
         static let courseNotes = "memory.courseNotes"
         static let compactHistory = "context.compactHistory"
@@ -112,6 +121,9 @@ final class AppSettings {
     var sendPageImage: Bool { didSet { defaults.set(sendPageImage, forKey: Key.sendPageImage) } }
     /// 实际请求中拒绝了图片的模型，之后不再给它们发送截图。
     var noVisionModels: [String] { didSet { defaults.set(noVisionModels, forKey: Key.noVisionModels) } }
+    /// 用户改过的写作说明（系统提示里课件之前的部分）：界面语言代码 → 全文。没改过的语言不在里面，用内置的，
+    /// 这样以后的版本改进内置提示词时才跟得上。
+    private(set) var systemPrompts: [String: String] { didSet { defaults.set(systemPrompts, forKey: Key.systemPrompts) } }
     /// 学习者档案：学生写的背景和目标，所有课件通用（相当于 Claude Code 的用户级 CLAUDE.md）。
     var learnerProfile: String { didSet { defaults.set(learnerProfile, forKey: Key.learnerProfile) } }
     /// 课程说明：课程文件夹路径 → 说明（相当于项目级的 CLAUDE.md / AGENTS.md）。课程文件夹本身保持只读，说明存在这里。
@@ -169,6 +181,7 @@ final class AppSettings {
         contextBudgetPercent = min(max(defaults.object(forKey: Key.budgetPercent) as? Double ?? 0.8, 0.2), 0.9)
         sendPageImage = defaults.object(forKey: Key.sendPageImage) as? Bool ?? true
         noVisionModels = (defaults.stringArray(forKey: Key.noVisionModels) ?? []).filter { !$0.isEmpty }
+        systemPrompts = defaults.dictionary(forKey: Key.systemPrompts) as? [String: String] ?? [:]
         learnerProfile = defaults.string(forKey: Key.learnerProfile) ?? ""
         courseNotes = defaults.dictionary(forKey: Key.courseNotes) as? [String: String] ?? [:]
         compactHistory = defaults.object(forKey: Key.compactHistory) as? Bool ?? true
@@ -294,6 +307,17 @@ final class AppSettings {
         get { activeProvider.thinking }
         set { activeProvider.thinking = newValue }
     }
+
+    /// 正在用的服务商和模型可选的思考强度（含“默认”）；不能调时为空。
+    var effortOptions: [ReasoningEffort] { activeProvider.kind.reasoningEfforts(model: effectiveModel) }
+
+    /// 界面上显示的思考强度。改过接口类型后，保存的值可能不在新的选项里：显示为“默认”（请求里也不会发送）。
+    var shownEffort: ReasoningEffort {
+        effortOptions.contains(activeProvider.reasoningEffort) ? activeProvider.reasoningEffort : .auto
+    }
+
+    /// 现在能选强度：DeepSeek 要先开着深度思考。
+    var showsEffort: Bool { !effortOptions.isEmpty && (thinking || !activeProvider.kind.hasThinkingToggle) }
 
     // MARK: - API Key
 
@@ -515,7 +539,7 @@ final class AppSettings {
     static func capped(_ config: ConnectionConfig, for task: ModelTask) -> ConnectionConfig {
         guard let cap = task.effortCap else { return config }
         var config = config
-        config.reasoningEffort = ReasoningEffort.capped(config.reasoningEffort, at: cap, supported: config.kind.reasoningEfforts)
+        config.reasoningEffort = ReasoningEffort.capped(config.reasoningEffort, at: cap, supported: config.kind.reasoningEfforts(model: config.model))
         if let rank = cap.rank, rank <= ReasoningEffort.low.rank! { config.thinking = false }
         return config
     }
@@ -556,6 +580,21 @@ final class AppSettings {
         ref.model = name
         setTaskModel(ref, for: task)
         noteRecentModel(name, for: ref.providerID)
+    }
+
+    // MARK: - 系统提示词（v2.4.2）
+
+    static let instructionsLimit = 12_000
+
+    /// 当前界面语言下用户改过的写作说明；没改过时为空。
+    var customInstructions: String? { systemPrompts[Localizer.shared.code] }
+
+    /// 换成用户写的写作说明；为空或和内置的一样时恢复内置。
+    /// 只在用户点「应用」时调用，不随打字变：系统提示每变一次，课件的缓存就要全价重写一次（硬性原则 3）。
+    func setInstructions(_ text: String?) {
+        let trimmed = String((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.instructionsLimit))
+        let value = trimmed.isEmpty || trimmed == PromptBuilder.defaultInstructions ? nil : trimmed
+        if systemPrompts[Localizer.shared.code] != value { systemPrompts[Localizer.shared.code] = value }
     }
 
     // MARK: - 学习档案

@@ -11,8 +11,8 @@ Docent is a native macOS app. Open a course folder, page through PDF, PowerPoint
 **While reading**
 
 - Press ⌘E to explain the current page. Select text, or Shift-drag a box around a figure or formula, to have it explained, translated or illustrated with examples. Or just ask (⌘L).
-- Formulas, code, tables and diagrams render properly in answers; diagrams open in a zoomable preview and can be saved as images.
-- Have each page explained as you turn to it, and set how long answers are and how many diagrams and worked examples they include.
+- Formulas, code, tables and diagrams render properly in answers; diagrams open in a zoomable preview and can be saved as images. Common misalignments in diagrams the model draws (labels on lines, text outside its box or cut off) are fixed on your Mac automatically.
+- Have each page explained as you turn to it, and set how long answers are and how many diagrams and worked examples they include. You can add your own instructions, or edit the system prompt itself and restore the default at any time.
 - **Pages and outline**: switch the sidebar to **Pages** for page thumbnails (pages with markup are marked), or to **Outline** for the deck's own table of contents, with the current section highlighted.
 - **Find** (⌘F): search the whole deck with every match highlighted, and step through them with ⌘G. Phrases split across lines are found too, and so are scanned pages once their text is recognized.
 - **Markup**: highlight, underline and strike through text, add comments to them, and add notes, text boxes and pen drawings. Save it back into the original PDF (the original is backed up first) or as a copy.
@@ -47,14 +47,15 @@ Any OpenAI-compatible API works, and so does the Codex CLI signed in on your Mac
 
 | Template | Base URL | Notes |
 |---|---|---|
-| DeepSeek | `https://api.deepseek.com` | thinking on/off |
-| Kimi Code (membership) | `https://api.kimi.com/coding/v1` | international accounts use `api.kimi.ai`; adjustable thinking effort. The membership is meant for coding; if requests are refused (403), use a Kimi Platform key |
-| Kimi Platform | `https://api.moonshot.cn/v1` | keeps the cache for an hour by default, so follow-up questions cost less |
+| DeepSeek | `https://api.deepseek.com` | thinking on/off and adjustable effort; shows your account balance |
+| Kimi Code (membership) | `https://api.kimi.com/coding/v1` | international accounts use `api.kimi.ai`; adjustable thinking effort; shows what's left of your membership limits. The membership is meant for coding; if requests are refused (403), use a Kimi Platform key |
+| Kimi Platform | `https://api.moonshot.cn/v1` | keeps the cache for an hour by default, so follow-up questions cost less; adjustable thinking effort for K3 models; shows your account balance |
 | OpenRouter | `https://openrouter.ai/api/v1` | one key for many providers; searchable model menu with prices; prompt caching for Claude models too; optionally only use providers that don't collect your data |
 | Codex CLI (local, uses your ChatGPT plan) | none | uses the [Codex CLI](https://github.com/openai/codex) signed in on your Mac: no API key, it draws on the Codex allowance of your ChatGPT plan. Run `codex login` in Terminal first; Homebrew and npm installs are found automatically, otherwise enter the program's path. New Codex models show up in the model menu on their own, marked "New". Docent turns off all of Codex's tools so it only answers questions |
 | Other | your own | local servers such as Ollama or LM Studio don't need a key |
 
 - **A model per task**: a strong model for explanations, a cheap one for chores like condensing the study record or finding related decks. Set them in Settings → Model → Models by task; anything you don't set follows the explanation model.
+- **Thinking effort**: change it from the button beside the input box or in Settings; models by task can have their own.
 - **Saves tokens**: requests are laid out for the provider's cache, so on follow-up questions the deck is mostly billed at the cache price. The ring at the top of the AI panel shows how much context was used and how much hit the cache.
 - **Adapts by itself**: when a model doesn't take images, has a shorter context than expected or rejects a parameter, Docent remembers and adjusts; rate limits and temporary errors are retried.
 
@@ -120,6 +121,7 @@ The find and save shortcuts can't be changed.
 
 - Course folders are read-only; Docent only writes to a PDF when you save markup back into it, and backs up the original in `~/Library/Application Support/Docent/Originals` before the first save. Docent keeps its data in `~/Library/Application Support/Docent` (chats, statistics, roadmaps, recordings, markup) and `~/Library/Caches/Docent` (conversion and text cache); API keys are in the macOS Keychain.
 - When you ask, your provider receives the deck's text, the current page number and screenshot, your selection and recent messages.
+- With DeepSeek or Kimi, opening Settings → Model or the context ring at the top of the AI panel looks up your remaining balance once, and only from the base URL you entered.
 - With Codex CLI, requests go to OpenAI through the Codex on your Mac, using the account you signed in to Codex with. Docent doesn't read Codex's sign-in details, and sessions aren't saved in Codex.
 - Recordings and transcripts stay on your Mac. They are sent to a model only when you click **Organize with AI** or **Suggest** (a title), or ask a question in **Lecture Q&A**: then the transcript goes along, with the text of the decks you checked. Nothing is sent automatically after transcription.
 - Statistics never leave your Mac; clear them in Settings → Data. Delete recordings in the Lectures window.
@@ -134,7 +136,7 @@ The find and save shortcuts can't be changed.
 
 **The Record menu is grayed out.** Lecture recording uses the system's offline speech recognition, which needs macOS 26 or later.
 
-**How much am I spending?** Statistics shows token usage per day and per task; with OpenRouter it also shows the actual cost. Codex CLI counts against your ChatGPT plan; **Test connection** shows how much of the 5-hour and weekly limits you've used.
+**How much am I spending?** Statistics shows token usage per day and per task; with OpenRouter it also shows the actual cost. With DeepSeek or Kimi, Settings → Model shows what's left on your account in the API's own unit (money for DeepSeek and Kimi Platform; percentage left and reset time for Kimi Code). Codex CLI counts against your ChatGPT plan; **Test connection** shows how much of the 5-hour and weekly limits you've used.
 
 **Codex CLI says my sign-in has expired.** Run `codex login` in Terminal. `codex login status` can report that you're signed in even when the sign-in has expired; trust Docent's message.
 

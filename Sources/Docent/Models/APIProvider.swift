@@ -1,6 +1,6 @@
 import Foundation
 
-/// 思考强度，对应 Kimi Code 的 `reasoning_effort`、OpenRouter 的 `reasoning.effort`、Codex CLI 的 `effort`。`auto` 表示不发送，由模型使用默认值。
+/// 思考强度，对应 DeepSeek、Kimi 的 `reasoning_effort`、OpenRouter 的 `reasoning.effort`、Codex CLI 的 `effort`。`auto` 表示不发送，由模型使用默认值。
 /// 各服务商支持的取值不同，见 `ProviderPreset.reasoningEfforts`。
 enum ReasoningEffort: String, Codable, CaseIterable, Sendable {
     case auto, none, minimal, low, medium, high, xhigh, max
@@ -53,7 +53,7 @@ struct APIProvider: Codable, Identifiable, Equatable, Sendable {
     var fetchedModels: [String]
     /// 深度思考（只对 DeepSeek 生效）。
     var thinking: Bool
-    /// 思考强度（只对 Kimi Code、OpenRouter 生效）。
+    /// 思考强度（对能调强度的服务商生效，见 `ProviderPreset.reasoningEfforts`）。DeepSeek 只在深度思考开着时用。
     var reasoningEffort: ReasoningEffort
     /// 是否已保存 Key。单独记录，避免启动时就去读钥匙串。
     var hasKey: Bool
@@ -216,23 +216,31 @@ enum ProviderPreset: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 支持 DeepSeek 的 `thinking` 开关。
     var hasThinkingToggle: Bool { self == .deepSeek }
 
-    /// 可以调整思考强度：Kimi Code 发 `reasoning_effort`，OpenRouter 发 `reasoning: {effort}`。
-    var hasReasoningEffort: Bool { !reasoningEfforts.isEmpty }
-
-    /// 设置里可选的思考强度（含“默认”）。只发送这里列出的值，换了接口类型也不会发出对方不认识的取值。
+    /// 设置里可选的思考强度（含“默认”），不能调的为空。只发送这里列出的值，换了接口类型也不会发出对方不认识的取值。
+    /// DeepSeek、Kimi 发 `reasoning_effort`，OpenRouter 发 `reasoning: {effort}`。
     var reasoningEfforts: [ReasoningEffort] {
         switch self {
-        case .kimiCode: [.auto, .low, .high, .max]
+        // DeepSeek 文档（2026-12-21）：none / low / high / max，默认 high；关掉思考用 thinking 开关，这里不列 none。
+        // Kimi K3 系列：low / high / max，默认 max，不能关
+        case .deepSeek, .kimiCode, .kimiPlatform: [.auto, .low, .high, .max]
         // OpenRouter 文档列出的取值还有 minimal，只有少数模型支持，这里不提供
         case .openRouter: [.auto, .none, .low, .medium, .high, .xhigh, .max]
         // Codex 的模型都支持 low 到 max（model/list 的 supportedReasoningEfforts，2026-12-08）
         case .codex: [.auto, .low, .medium, .high, .xhigh, .max]
-        default: []
+        case .custom: []
         }
+    }
+
+    /// 用这个模型时可选的思考强度：Kimi 开放平台的 K2.x 不接受 `reasoning_effort`，不提供也不发送。
+    func reasoningEfforts(model: String) -> [ReasoningEffort] {
+        self == .kimiPlatform && OpenAIClient.isKimiK2(model) ? [] : reasoningEfforts
     }
 
     /// 支持用 `prompt_cache_options` 设置缓存保留时长（Kimi 开放平台：5m / 1h）。
     var hasCacheTTL: Bool { self == .kimiPlatform }
+
+    /// 能查账户的剩余额度（`AccountBalance`）。
+    var hasBalance: Bool { self == .deepSeek || self == .kimiPlatform || self == .kimiCode }
 
     /// 支持按隐私要求路由（OpenRouter 的 `provider.data_collection` / `provider.zdr`）。
     var hasPrivacyRouting: Bool { self == .openRouter }

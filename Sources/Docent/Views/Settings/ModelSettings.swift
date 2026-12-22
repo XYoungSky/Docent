@@ -55,14 +55,14 @@ private struct TaskModelRow: View {
                 }
             }
             if let ref, let provider {
-                let hasThinking = provider.kind.hasThinkingToggle || provider.kind.hasReasoningEffort
+                // DeepSeek 两行都有：开着深度思考时才选强度
+                let hasToggle = provider.kind.hasThinkingToggle
+                let hasEffort = !provider.kind.reasoningEfforts(model: ref.model).isEmpty
+                    && (!hasToggle || (ref.thinking ?? provider.thinking))
                 VStack(spacing: 0) {
-                    modelRow(ref, provider, divider: !(last && !hasThinking))
-                    if provider.kind.hasThinkingToggle {
-                        thinkingRow(ref, provider)
-                    } else if provider.kind.hasReasoningEffort {
-                        effortRow(ref, provider)
-                    }
+                    modelRow(ref, provider, divider: !(last && !hasToggle && !hasEffort))
+                    if hasToggle { thinkingRow(ref, provider, divider: !last || hasEffort) }
+                    if hasEffort { effortRow(ref, provider) }
                 }
                 .padding(.leading, 18)
                 .transition(.row)
@@ -157,10 +157,10 @@ private struct TaskModelRow: View {
     }
 
     /// 深度思考（DeepSeek 类型）：跟随服务商，或者为这个任务单独开关。
-    private func thinkingRow(_ ref: ModelRef, _ provider: APIProvider) -> some View {
+    private func thinkingRow(_ ref: ModelRef, _ provider: APIProvider, divider: Bool) -> some View {
         let follow = tr("跟随服务商", "Provider setting") + (provider.thinking ? tr("（开启）", " (on)") : tr("（关闭）", " (off)"))
         let title = ref.thinking.map { $0 ? tr("开启", "On") : tr("关闭", "Off") } ?? follow
-        return SettingsRow(title: tr("深度思考", "Deep thinking"), divider: !last) {
+        return SettingsRow(title: tr("深度思考", "Deep thinking"), divider: divider) {
             optionMenu(title, items: [
                 PopMenuItem(follow, checked: ref.thinking == nil) { update { $0.thinking = nil } },
                 .separator,
@@ -170,7 +170,7 @@ private struct TaskModelRow: View {
         }
     }
 
-    /// 思考强度（Kimi Code、OpenRouter 类型）：跟随服务商，或者为这个任务单独选。
+    /// 思考强度：跟随服务商，或者为这个任务单独选。
     private func effortRow(_ ref: ModelRef, _ provider: APIProvider) -> some View {
         let options = provider.kind.reasoningEfforts
         // 改过接口类型后，保存的值可能不在选项里，显示为“默认”（请求里也不会发送）
@@ -320,6 +320,7 @@ private struct ProviderRow: View {
 
 /// 编辑正在使用的服务商。
 private struct ProviderEditor: View {
+    @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
     @ViewState private var keyDraft = ""
     @ViewState private var testState: TestState = .idle
@@ -357,6 +358,7 @@ private struct ProviderEditor: View {
                                     secure: true, monospaced: true)
                             .frame(width: 300)
                             .onChange(of: keyDraft) { _, value in settings.setAPIKey(value, for: providerID) }
+                            .onChange(of: settings.storedKey(for: providerID)) { model.balances.clear(providerID) }
                     }
                 }
                 // Kimi Code 会员的 Key 填在了别的地址（常见于开放平台 api.moonshot.cn），请求会返回 401
@@ -407,11 +409,12 @@ private struct ProviderEditor: View {
             SettingsCard {
                 if settings.activeProvider.kind.hasThinkingToggle {
                     SettingsRow(title: tr("深度思考", "Deep thinking"), detail: tr("更准确，响应更慢", "More accurate, slower")) {
-                        Toggle("", isOn: $settings.thinking)
+                        Toggle("", isOn: $settings.thinking.animation(Motion.content))
                             .toggleStyle(AccentToggleStyle())
                             .labelsHidden()
                     }
                 }
+                if settings.showsEffort { ReasoningEffortRow() }
                 if settings.activeProvider.kind.hasCacheTTL {
                     SettingsRow(title: tr("缓存保留 1 小时", "Keep cache for 1 hour"),
                                 detail: tr("降低连续提问的费用", "Lowers the cost of follow-up questions"),
@@ -421,9 +424,6 @@ private struct ProviderEditor: View {
                             .toggleStyle(AccentToggleStyle())
                             .labelsHidden()
                     }
-                }
-                if settings.activeProvider.kind.hasReasoningEffort {
-                    ReasoningEffortRow()
                 }
                 if settings.activeProvider.kind.hasPrivacyRouting {
                     SettingsRow(title: tr("隐私", "Privacy"),
@@ -443,6 +443,7 @@ private struct ProviderEditor: View {
                             .buttonStyle(OutlineButtonStyle())
                     }
                 }
+                if settings.activeProvider.kind.hasBalance { BalanceRow() }
                 SettingsRow(title: tr("测试连接", "Test connection"), detail: testDetail, detailColor: testFailed ? Theme.danger : Theme.text3, divider: false) {
                     Button(testState == .testing ? tr("测试中…", "Testing…") : tr("测试", "Test")) { Task { await test(providerID) } }
                         .buttonStyle(OutlineButtonStyle())
@@ -522,25 +523,80 @@ private struct ProviderEditor: View {
             case .reachable:
                 withAnimation(Motion.content) { testState = .reachable }
             }
+            // 刚填好 Key 时顺带查一次额度；查不到不影响测试结果
+            if let provider = settings.providers.first(where: { $0.id == providerID }), provider.id == settings.activeProviderID {
+                model.balances.refresh(settings.connection)
+            }
         } catch {
             withAnimation(Motion.content) { testState = .failure(error.localizedDescription) }
         }
     }
 }
 
-/// 思考强度。选项少（Kimi Code）时用分段控件；OpenRouter 的选项多，放不下，改用下拉菜单。
+/// 账户的剩余额度（DeepSeek、Kimi），单位按接口给的。打开这一页时查一次，也可以手动刷新。
+private struct BalanceRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        let config = settings.connection
+        let state = model.balances.states[config.providerID]
+        SettingsRow(title: tr("剩余额度", "Remaining balance"), detail: detail(state), detailColor: isProblem(state) ? Theme.danger : Theme.text3,
+                    help: config.kind == .kimiCode
+                        ? tr("Kimi Code 会员的周额度和限时额度。这个接口没有公开文档，以 Kimi 控制台为准。",
+                             "The weekly and short-term limits of your Kimi Code membership. This API isn't publicly documented; the Kimi console is authoritative.")
+                        : nil) {
+            HStack(spacing: 8) {
+                if case .loaded(let balance, _) = state {
+                    Text(balance.summary)
+                        .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(balance.isLow ? Theme.danger : Theme.text)
+                        .textSelection(.enabled)
+                }
+                Button(state == .loading ? tr("查询中…", "Checking…") : tr("刷新", "Refresh")) { model.balances.refresh(config) }
+                    .buttonStyle(OutlineButtonStyle())
+                    .disabled(state == .loading || config.apiKey.isEmpty)
+            }
+        }
+        .animation(Motion.content, value: state)
+        .onAppear { model.balances.refreshIfStale(config) }
+        .onChange(of: config.baseURL) { model.balances.clear(config.providerID) }
+        .onChange(of: config.kind) { model.balances.clear(config.providerID) }
+    }
+
+    private func detail(_ state: BalanceStore.State?) -> String? {
+        switch state {
+        case .loaded(let balance, _): balance.detail()
+        case .failed(let message): message
+        case .loading, nil: nil
+        }
+    }
+
+    private func isProblem(_ state: BalanceStore.State?) -> Bool {
+        switch state {
+        case .failed: true
+        case .loaded(.money(let items), _): items.contains { !$0.usable }
+        default: false
+        }
+    }
+}
+
+/// 思考强度。选项少（DeepSeek、Kimi）时用分段控件；OpenRouter、Codex 的选项多，放不下，改用下拉菜单。
 private struct ReasoningEffortRow: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
         @Bindable var settings = settings
         let kind = settings.activeProvider.kind
-        let options = kind.reasoningEfforts
-        // 改过接口类型后，保存的值可能不在新的选项里：显示为“默认”（请求里也不会发送）
-        let current = options.contains(settings.activeProvider.reasoningEffort) ? settings.activeProvider.reasoningEffort : .auto
-        let help = kind == .openRouter || kind == .codex
-            ? tr("各模型支持的强度不同；对必须思考的模型，“关闭”无效。", "Models support different levels; Off has no effect on models that always reason.")
-            : nil
+        let options = settings.effortOptions
+        let current = settings.shownEffort
+        let help: String? = switch kind {
+        case .openRouter, .codex:
+            tr("各模型支持的强度不同；对必须思考的模型，“关闭”无效。", "Models support different levels; Off has no effect on models that always reason.")
+        case .deepSeek: tr("“默认”由 DeepSeek 决定，目前相当于“高”。", "Default is up to DeepSeek; currently the same as High.")
+        case .kimiPlatform: tr("“默认”由 Kimi 决定，目前相当于“最高”。", "Default is up to Kimi; currently the same as Max.")
+        case .kimiCode, .custom: nil
+        }
         SettingsRow(title: tr("思考强度", "Thinking effort"), detail: tr("越高越准确，响应越慢、费用越高", "Higher is more accurate, slower and costlier"), help: help) {
             if options.count <= 4 {
                 SegmentedPicker(selection: $settings.activeProvider.reasoningEffort,
